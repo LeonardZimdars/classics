@@ -1,0 +1,162 @@
+{{define "content"}}
+<section>
+
+  {{if .Status}}
+    <div class="sec-head">
+      <h1>{{.Status.Book.Title}}</h1>
+      {{template "help" (para
+        "What the club is reading now, and how far along everybody is."
+        "The chart is everybody's progress over time, as a percentage rather than page numbers so six different editions can share one axis. The dashed orange line is the target date; the grey one is today. A dashed, faded line means somebody gave up."
+        "The target is soft. Nothing enforces it and nobody gets nagged — the page just says how far past it you are, which is usually enough."
+      )}}
+    </div>
+    <p class="lede">
+      {{.Status.Book.Author}} &middot; aiming for {{day .Status.Target}}
+      {{if gt .DaysLate 0}}
+        &middot; <span class="late">{{.DaysLate}} day{{if ne .DaysLate 1}}s{{end}} past that</span>
+      {{else if lt .DaysLate 0}}
+        &middot; <span class="ontime">{{abs .DaysLate}} day{{if ne (abs .DaysLate) 1}}s{{end}} to go</span>
+      {{else}}
+        &middot; <span class="late">that's today</span>
+      {{end}}
+    </p>
+
+    <p class="counts">
+      <span class="k-finished">{{.Status.DoneCount}} of {{.Status.Total}} done</span>
+      {{if .Status.Everybody}}<span class="k-open">the notes are open</span>{{end}}
+    </p>
+
+    {{if .Chart}}
+      {{/* Inline SVG, because a referenced one is a separate document that
+           app.css cannot reach — and under this CSP every colour has to come
+           from a stylesheet. Geometry travels in attributes, which is content
+           and passes. */}}
+      <svg class="chart" viewBox="0 0 {{.Chart.W}} {{.Chart.H}}" role="img"
+           aria-label="{{.Chart.Label}}" preserveAspectRatio="xMidYMid meet">
+        {{$c := .Chart}}
+        {{range .Chart.YTicks}}
+          <line class="gridline" x1="{{$c.X0}}" y1="{{.Pos}}" x2="{{$c.X1}}" y2="{{.Pos}}"/>
+          <text class="axis-y" x="{{$c.X0}}" y="{{.LabelAt}}" text-anchor="end">{{.Label}}</text>
+        {{end}}
+        {{range .Chart.XTicks}}
+          <text class="axis-x" x="{{.LabelAt}}" y="{{$c.H}}" text-anchor="middle">{{.Label}}</text>
+        {{end}}
+        {{if ge .Chart.TargetX 0.0}}
+          <line class="target" x1="{{.Chart.TargetX}}" y1="{{.Chart.Y0}}"
+                x2="{{.Chart.TargetX}}" y2="{{.Chart.Y1}}"/>
+        {{end}}
+        {{if ge .Chart.NowX 0.0}}
+          <line class="now" x1="{{.Chart.NowX}}" y1="{{.Chart.Y0}}"
+                x2="{{.Chart.NowX}}" y2="{{.Chart.Y1}}"/>
+        {{end}}
+        {{range .Chart.Lines}}
+          <path class="series {{.ColourClass}}{{if .Abandoned}} gave-up{{end}}"
+                d="{{.D}}" vector-effect="non-scaling-stroke"/>
+          {{if .HasEnd}}
+            <circle class="series-dot {{.ColourClass}}" cx="{{.End.X}}" cy="{{.End.Y}}" r="3"/>
+          {{end}}
+        {{end}}
+      </svg>
+    {{end}}
+
+    <ul class="pace">
+      {{range .Status.Series}}
+        <li class="pace-row">
+          {{if .Member}}{{template "avatar" .Member}}<span class="p-name">{{.Member.Name}}</span>{{end}}
+          <span class="bar"><span class="fill {{.ColourClass}} {{bar .Current}}"></span></span>
+          <span class="p-score">{{pct .Current}}%</span>
+          <span class="fine">
+            {{if eq .State "finished"}}done{{else if eq .State "abandoned"}}gave up{{else if .TracksPercent}}on a screen{{else}}of {{.Pages}} pages{{end}}
+          </span>
+        </li>
+      {{else}}
+        <li class="fine">Nobody has opened it yet.</li>
+      {{end}}
+    </ul>
+
+    <p><a href="/books/{{.Status.Book.ID}}">Open the book page</a></p>
+
+    <form method="post" action="/round" class="row gap">
+      <input type="hidden" name="close" value="{{.Status.Round.ID}}">
+      <button type="submit" class="quiet">Close this round</button>
+    </form>
+
+  {{else}}
+    <div class="sec-head">
+      <h1>No round running</h1>
+      {{template "help" (para
+        "A round is the book the club has agreed to read next, plus a rough date to aim for."
+        "It is the only thing in the app that is a decision rather than a record — nothing can work it out from what you have each been reading, because agreeing on the next book happens in conversation, not here."
+      )}}
+    </div>
+    <p class="lede">Pick what the club reads next, and roughly by when.</p>
+  {{end}}
+
+  {{/* --- projection ---------------------------------------------------- */}}
+  <section class="panel projection">
+    <div class="sec-head">
+      <h2>All hundred, at this rate</h2>
+      {{template "help" (para
+        "When the club finishes all hundred, if it carries on exactly as it has so far."
+        "It is total pages the club has finished together, divided by the calendar time since you started — gaps between books included, deliberately, because that is how fast a book club actually moves. A rate that ignored the gaps would promise a date you have never once hit."
+        "A book counts only once EVERY member has finished or given up on it, the same moment its verdicts open. It says out loud how little evidence it is working from, and refuses to guess at all until you have finished one together."
+      )}}
+    </div>
+    {{if .Projection.Valid}}
+      <p class="eta">{{day .Projection.ETA}}</p>
+      <p class="fine">
+        {{.Projection.BooksDone}} down, {{.Projection.BooksLeft}} to go &mdash;
+        {{.Projection.PagesLeft}} pages at {{pct1 .Projection.PagesPerDay}} pages a day,
+        {{.Projection.Confidence}}.
+      </p>
+
+    {{else}}
+      <p class="eta none">{{.Projection.Reason}}</p>
+
+    {{end}}
+  </section>
+
+  {{/* --- start a round ------------------------------------------------- */}}
+  <section class="panel">
+    <div class="sec-head">
+      <h2>{{if .Status}}Start a different one{{else}}Start a round{{end}}</h2>
+      {{template "help" (para
+        "Pick the next book and roughly when you hope to be done. Type in the box above the list to narrow it by title or author — every word has to match, so \"austen pers\" finds Persuasion."
+        "Starting a new round does not close the old one or affect anybody's progress. Nothing is locked in: it only changes which book this page shows."
+      )}}
+    </div>
+    <form method="post" action="/round" class="stack">
+      {{/*
+        A listbox rather than a dropdown, and the title before the rank.
+
+        As a dropdown this was unusable: a <select> closes the moment you type,
+        and the browser's type-ahead matches the START of the option text — which
+        was the rank number, so any keystroke walked towards "100. Hard Times"
+        instead of towards a title. Leading with the title makes that type-ahead
+        work on its own, with no JavaScript at all.
+
+        The search box above it is progressive enhancement. Without JS it simply
+        does nothing and the listbox is still complete and usable.
+      */}}
+      <label for="bkfilter">Find a book</label>
+      <input id="bkfilter" type="search" placeholder="title or author &mdash; try: austen"
+             autocomplete="off" autocapitalize="none" spellcheck="false"
+             data-filter="bk" data-filter-count="bkcount">
+
+      <label for="bk">Book</label>
+      <select id="bk" name="book_id" size="10" required>
+        {{range .Catalogue}}
+          <option value="{{.ID}}" data-search="{{.Title}} {{.Author}}">{{.Title}} &mdash; {{.Author}} &middot; #{{.Rank}}</option>
+        {{end}}
+      </select>
+      <p class="fine" id="bkcount"></p>
+
+      <label for="tg">Rough target</label>
+      <input id="tg" name="target_on" type="date" required>
+      <button type="submit" class="primary">Set it going</button>
+    </form>
+
+  </section>
+
+</section>
+{{end}}

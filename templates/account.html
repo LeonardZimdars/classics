@@ -1,0 +1,45 @@
+{{define "content"}}
+<section class="login">
+  <h1>{{if .Me}}{{.Me.Name}}{{end}}</h1>
+  <p class="lede">
+    {{.MemberCount}} {{if eq .MemberCount 1}}member{{else}}members{{end}} in the club.
+  </p>
+
+  <ul class="pairs">
+    {{range .Members}}
+      <li class="pair-row">
+        {{template "avatar" .}}
+        <span class="p-name">{{.Name}}</span>
+        {{if and $.Me (eq .ID $.Me.ID)}}<span class="fine">that's you</span>{{end}}
+      </li>
+    {{end}}
+  </ul>
+
+  <section class="panel">
+    <div class="sec-head">
+      <h2>Leave the club</h2>
+      {{template "help" (para
+        "Closes your account. Nothing you wrote is deleted — your verdicts and notes stay exactly where they are — but you stop being counted."
+        "That counting is the whole reason this exists. A book's notes open only once EVERY member is done with it, so an account nobody uses would hold up every discussion from then on. Any book you were the last person holding up opens the moment you leave."
+        "There is no administrator and no undo: you will not be able to sign in again."
+      )}}
+    </div>
+    <p class="fine">
+      Every book waits for <em>everyone</em> before its notes open, so an account
+      nobody uses holds up every discussion from then on. If you're done, or this
+      account was a mistake, close it here.
+    </p>
+    <p class="fine">
+      Nothing you wrote is deleted — your verdicts and notes stay where they are.
+      Any book you were the last person holding up opens immediately. You will
+      not be able to sign in again.
+    </p>
+    <form method="post" action="/account/leave" class="stack">
+      <label for="confirm">Type your name to confirm</label>
+      <input id="confirm" name="confirm" type="text" autocomplete="off"
+             autocapitalize="none" required>
+      <button type="submit" class="quiet">Leave the club</button>
+    </form>
+  </section>
+</section>
+{{end}}

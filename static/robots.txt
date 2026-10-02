@@ -1,0 +1,4 @@
+# Private book club. Caddy also sends X-Robots-Tag and every page carries a
+# noindex meta tag; three layers because only one of them lives in this repo.
+User-agent: *
+Disallow: /

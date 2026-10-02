@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<title>classics</title>
+<link rel="stylesheet" href="/static/app.css?v={{.Ver}}">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<script src="/static/app.js?v={{.Ver}}" defer></script>
+</head>
+<body>
+
+{{if .Me}}
+<header class="top">
+  <a class="brand" href="/">classics</a>
+  <nav class="nav">
+    <a href="/"      class="{{if eq .Nav "shelf"}}on{{end}}">Shelf</a>
+    <a href="/round" class="{{if eq .Nav "round"}}on{{end}}">Round</a>
+    <a href="/me"    class="{{if eq .Nav "me"}}on{{end}}">My&nbsp;list</a>
+    <a href="/ours"  class="{{if eq .Nav "ours"}}on{{end}}">Ours</a>
+    <a href="/taste" class="{{if eq .Nav "taste"}}on{{end}}">Taste</a>
+    <a href="/duel"  class="{{if eq .Nav "duel"}}on{{end}}">Duel</a>
+  </nav>
+  <form class="out" method="post" action="/logout">
+    <a class="whoami {{.Me.ColourClass}}" href="/account">{{.Me.Name}}</a>
+    <button type="submit">Sign out</button>
+  </form>
+</header>
+{{end}}
+
+<main class="wrap">
+  {{if .Error}}<p class="flash bad">{{.Error}}</p>{{end}}
+  {{if .Notice}}<p class="flash">{{.Notice}}</p>{{end}}
+  {{template "content" .}}
+</main>
+
+</body>
+</html>
+
+{{/*
+  Shared partials live below, after the document, so that every page draws a
+  cover, a book line and a member badge from one definition and they cannot
+  drift apart.
+*/}}
+
+{{define "cover"}}
+  {{if .Has}}
+    <img class="cover {{.Size}}" src="{{cover .Book.ID}}" alt="{{.Book.Title}}" loading="lazy" decoding="async">
+  {{else}}
+    {{/* No cover file for this one. A typographic tile rather than a broken
+         image — and it cannot be done with an onerror fallback, because this
+         CSP blocks inline handlers. */}}
+    <span class="cover {{.Size}} nocover" aria-label="{{.Book.Title}}">
+      <span class="nc-title">{{.Book.Title}}</span>
+      <span class="nc-author">{{.Book.Author}}</span>
+    </span>
+  {{end}}
+{{end}}
+
+{{/*
+  A "?" beside a heading that opens a short explanation of what the section is
+  for.
+
+  <details> rather than a tooltip or a popover, because it needs no JavaScript
+  at all — this host's CSP forbids inline handlers, and a help affordance that
+  depends on a script is the wrong thing to make fragile. It is also keyboard
+  operable and announced correctly for free.
+
+  The summary is positioned absolutely by .sec-head so that opening one does not
+  shove the heading around.
+*/}}
+{{define "help"}}
+<details class="help">
+  <summary>
+    <span aria-hidden="true">?</span>
+    <span class="vh">What is this section for?</span>
+  </summary>
+  <div class="help-body">
+    {{range .}}<p>{{.}}</p>{{end}}
+  </div>
+</details>
+{{end}}
+
+{{define "bookline"}}
+  <span class="bl">
+    <span class="bl-title">{{.Title}}</span>
+    <span class="bl-meta">{{.Author}} &middot; {{.YearLabel}}</span>
+  </span>
+{{end}}
+
+{{define "avatar"}}
+  <span class="av {{.ColourClass}}" title="{{.Name}}">{{.Initials}}</span>
+{{end}}

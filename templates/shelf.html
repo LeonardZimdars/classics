@@ -1,0 +1,67 @@
+{{define "content"}}
+<section>
+  <div class="sec-head">
+    <h1>The hundred</h1>
+    {{template "help" (para
+      "Penguin's hundred must-read classics, in the order their readers voted for them. The small number on the top-left of each cover is that rank."
+      "Tap a book to start it, log where you are, write notes, or see what the club made of it. Your own state is on the cover: an orange outline means you are reading it, green that you finished, faded grey that you gave up."
+      "An orange dot in the corner means everybody is done with that one, so its verdicts are open."
+      "The search box narrows by title or author as you type. Every word has to match, so \"austen pers\" finds Persuasion. It also works as a plain web search with JavaScript off, and a filtered shelf is a link you can send somebody."
+    )}}
+  </div>
+  {{/*
+    A real form, so the search works with JavaScript off and a filtered shelf is
+    a URL you can send to somebody. app.js filters the same tiles live on top of
+    it, which is the same answer without the round trip.
+  */}}
+  <form class="shelf-search" method="get" action="/" role="search"
+        data-filter="shelfgrid" data-filter-count="shelfcount">
+    <label class="vh" for="q">Search the shelf</label>
+    <input id="q" name="q" type="search" value="{{.Query}}"
+           placeholder="search by title or author &mdash; try: austen"
+           autocomplete="off" autocapitalize="none" spellcheck="false">
+    <button type="submit">Search</button>
+    {{if .Query}}<a class="clear" href="/">Clear</a>{{end}}
+  </form>
+  <p class="fine" id="shelfcount">{{if .Query}}{{.Showing}} of {{len .Tiles}}{{end}}</p>
+
+  <p class="counts">
+    <span class="k-finished">{{.Finished}} finished</span>
+    <span class="k-reading">{{.Reading}} reading</span>
+    {{if .Abandoned}}<span class="k-abandoned">{{.Abandoned}} abandoned</span>{{end}}
+    <span class="k-unread">{{.Unread}} to go</span>
+  </p>
+
+  {{if .ToPlace}}
+    <p class="callout">
+      {{.ToPlace}} finished {{if eq .ToPlace 1}}book is{{else}}books are{{end}}
+      waiting to be placed in your list.
+      <a class="primary" href="/place/{{.NextToPlace}}">Place {{if gt .ToPlace 1}}the first one{{else}}it{{end}}</a>
+    </p>
+  {{end}}
+
+  <ol class="grid" id="shelfgrid">
+    {{range .Tiles}}
+      {{/* data-search is what app.js filters on; hidden is the server's answer
+           for the same query, so both agree before a key is pressed. */}}
+      <li class="tile {{.StateClass}}" data-search="{{.Book.Title}} {{.Book.Author}}"{{if .Hidden}} hidden{{end}}>
+        <a href="/books/{{.Book.ID}}">
+          {{template "cover" (cov .Book .HasCover "md")}}
+          <span class="t-rank">{{.Book.Rank}}</span>
+          {{if .Position}}<span class="t-mine">{{place .Position}}</span>{{end}}
+          {{if .Unlocked}}<span class="t-open" title="Everyone has finished this — the notes are open">&#9679;</span>{{end}}
+          <span class="t-title">{{.Book.Title}}</span>
+          <span class="t-author">{{.Book.Author}}</span>
+          {{if eq .State "reading"}}
+            <span class="bar"><span class="fill {{.BarClass}}"></span></span>
+          {{end}}
+        </a>
+      </li>
+    {{end}}
+  </ol>
+
+  {{if and .Query (eq .Showing 0)}}
+    <p class="fine">Nothing matches that. <a href="/">Show all hundred</a></p>
+  {{end}}
+</section>
+{{end}}

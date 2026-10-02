@@ -1,0 +1,41 @@
+{{define "content"}}
+<section>
+  <div class="sec-head">
+    <h1>My hundred</h1>
+    {{template "help" (para
+      "Your own ranking of every book you have finished, best first. Nobody else's opinion is in here."
+      "You never drag anything into order. When you finish a book the app asks you a handful of either/or questions and works out where it belongs — about six questions however long the list gets, because each one halves the search. Answer honestly; there is no going back to fix a wrong answer, but a duel later moves things freely."
+      "Worth doing from book three or so. With one or two books there is nothing to compare."
+    )}}
+  </div>
+
+  {{if .ToPlace}}
+    <p class="callout">
+      {{.ToPlace}} finished {{if eq .ToPlace 1}}book{{else}}books{{end}} not placed yet.
+      <a class="primary" href="/place/{{.NextToPlace}}">Place {{if gt .ToPlace 1}}the next{{else}}it{{end}}</a>
+    </p>
+  {{end}}
+
+  {{if .Rows}}
+    <p class="lede">
+      {{len .Rows}} ranked. <a href="/duel">Settle one</a> if something looks wrong.
+    </p>
+    <ol class="ranked">
+      {{range .Rows}}
+        <li>
+          <span class="r-pos">{{.Position}}</span>
+          {{template "cover" (cov .Book .HasCover "sm")}}
+          <a href="/books/{{.Book.ID}}">{{template "bookline" .Book}}</a>
+          <span class="r-penguin" title="Penguin's readers put it here">{{.Book.Rank}}</span>
+        </li>
+      {{end}}
+    </ol>
+  {{else}}
+    <p class="fine">
+      Nothing ranked yet. Finish a book and you'll be asked a handful of
+      questions to place it &mdash; about six, however long the list gets.
+    </p>
+    <p><a class="primary" href="/">Pick something to read</a></p>
+  {{end}}
+</section>
+{{end}}

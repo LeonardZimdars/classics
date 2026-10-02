@@ -1,0 +1,228 @@
+{{define "content"}}
+<article class="book">
+
+  <header class="bk-head">
+    {{template "cover" (cov .Book .HasCover "lg")}}
+    <div class="bk-id">
+      <h1>{{.Book.Title}}</h1>
+      <p class="bk-meta">{{.Book.Author}} &middot; {{.Book.YearLabel}}</p>
+      <p class="bk-meta">Penguin's {{place .Book.Rank}}{{if .MyPosition}} &middot; your {{place .MyPosition}}{{end}}</p>
+
+      {{if .HasEntry}}
+        <p class="state s-{{.Entry.State}}">
+          {{if eq .Entry.State "reading"}}Reading &mdash; {{if .IPercent}}{{.MyPage}}% through{{else}}page {{.MyPage}} of {{.Entry.Pages .Book.Pages}} ({{pct .MyPct}}%){{end}}
+          {{else if eq .Entry.State "finished"}}Finished {{day .Entry.FinishedAt}}
+          {{else}}Abandoned {{day .Entry.FinishedAt}}{{end}}
+        </p>
+        {{if eq .Entry.State "reading"}}
+          <span class="bar"><span class="fill {{.MyBarClass}}"></span></span>
+        {{end}}
+      {{end}}
+    </div>
+  </header>
+
+  {{/* --- reading state ------------------------------------------------- */}}
+  <section class="panel">
+    {{if not .HasEntry}}
+      <div class="sec-head">
+        <h2>Start it</h2>
+        {{template "help" (para
+          "Tells the club you have picked this one up, and records how long your copy is."
+          "That page count matters more than it looks. Six people read six editions with six different lengths, so the app stores every note and every progress reading as a fraction of the way through rather than a page number. It is what lets somebody else's note on their page 112 be shown to you at the right place in your copy."
+          "On a Kindle or an audiobook there are no page numbers, so pick percent instead and log 47 where somebody else would log page 141. It is the same thing underneath, and notes cross between the two in both directions. You can switch part-way through a book; whatever you have logged is converted rather than lost."
+        )}}
+      </div>
+      <form method="post" action="/books/{{.Book.ID}}/state" class="stack">
+        <input type="hidden" name="state" value="reading">
+
+        <fieldset class="units">
+          <legend>How will you keep track?</legend>
+          <label>
+            <input type="radio" name="unit" value="pages" checked>
+            <span>Pages &mdash; a physical copy</span>
+          </label>
+          <label>
+            <input type="radio" name="unit" value="percent">
+            <span>Percent &mdash; Kindle, or an audiobook</span>
+          </label>
+        </fieldset>
+
+        <label for="ed">How many pages is your copy?</label>
+        <input id="ed" name="edition_pages" type="number" min="1" max="20000"
+               value="{{.Book.Pages}}" inputmode="numeric">
+
+        <button type="submit" class="primary">Start reading</button>
+      </form>
+      <p class="fine">
+        Editions disagree, sometimes by hundreds of pages, so yours is what your
+        progress and your notes get measured against &mdash; and it is what lets
+        everybody else's notes reach you at the right place. Reading on a Kindle?
+        Pick percent and ignore the page count; it is the same thing underneath.
+      </p>
+
+    {{else if eq .Entry.State "reading"}}
+      <div class="sec-head">
+        <h2>Where are you?</h2>
+        {{template "help" (para
+          "Log roughly what page you are on. Nothing depends on being precise."
+          "It does two jobs: it draws your line on the round page so everybody can see who is nearly done, and it decides which of the others' margin notes you have earned the right to see."
+        )}}
+      </div>
+      <form method="post" action="/books/{{.Book.ID}}/progress" class="row">
+        <label for="pg">{{if .IPercent}}Percent{{else}}Page{{end}}</label>
+        <input id="pg" name="page" type="number" min="0"
+               max="{{if .IPercent}}100{{else}}{{.Entry.Pages .Book.Pages}}{{end}}"
+               value="{{.MyPage}}" inputmode="numeric" required>
+        {{if .IPercent}}<span class="unit-suffix">%</span>{{end}}
+        <button type="submit">Log it</button>
+      </form>
+
+      {{/* Switching mid-book is a real thing — start on paper, finish on a
+           phone. The store rescales what is already logged so the line on the
+           chart does not jump. */}}
+      <details class="switch">
+        <summary>{{if .IPercent}}Switch to page numbers{{else}}Reading this one on a Kindle?{{end}}</summary>
+        <form method="post" action="/books/{{.Book.ID}}/state" class="row">
+          <input type="hidden" name="state" value="reading">
+          {{if .IPercent}}
+            <input type="hidden" name="unit" value="pages">
+            <label for="ed2">Pages in your copy</label>
+            <input id="ed2" name="edition_pages" type="number" min="1" max="20000"
+                   value="{{.Book.Pages}}" inputmode="numeric" required>
+            <button type="submit">Switch to pages</button>
+          {{else}}
+            <input type="hidden" name="unit" value="percent">
+            <button type="submit">Switch to percent</button>
+          {{end}}
+        </form>
+        <p class="fine">Anything you have already logged is converted, not lost.</p>
+      </details>
+
+      <form method="post" action="/books/{{.Book.ID}}/state" class="row gap">
+        <input type="hidden" name="state" value="finished">
+        <button type="submit" class="primary">I've finished</button>
+      </form>
+      <form method="post" action="/books/{{.Book.ID}}/state" class="row">
+        <input type="hidden" name="state" value="abandoned">
+        <button type="submit" class="quiet">Give up on it</button>
+      </form>
+      <p class="fine">
+        Giving up counts as done. It has to &mdash; the notes on a book open
+        when everybody is finished, and one holdout would otherwise seal the
+        conversation forever.
+      </p>
+
+    {{else if eq .Entry.State "abandoned"}}
+      <form method="post" action="/books/{{.Book.ID}}/state" class="row">
+        <input type="hidden" name="state" value="reading">
+        <button type="submit">Actually, give it another go</button>
+      </form>
+    {{end}}
+  </section>
+
+  {{/* --- the vault ----------------------------------------------------- */}}
+  <section class="panel vault">
+    <div class="sec-head">
+      <h2>Verdicts</h2>
+      {{template "help" (para
+        "Your overall take on the book, sealed until the last member is done with it. Then everybody's unseals at once, and that is the thing to open the discussion with."
+        "Nobody can read yours early — not even by signing in as someone else, which is why everybody has their own password. You can keep editing yours right up until the book opens."
+        "Giving up on a book counts as being done, or one person who bounced off it would seal the conversation forever. Write yours WHILE you read; once a book is open, anything you add is visible immediately."
+      )}}
+    </div>
+
+    {{/*
+      Three states, not two. "The club has opened this book" and "you have read
+      it" used to be the same thing, and came apart the moment somebody joined
+      a club that was already going.
+    */}}
+    {{if and .Unlocked (not .IReadIt)}}
+      <p class="sealed">
+        The club has already talked about this one. Finish it &mdash; or give up
+        on it &mdash; and you'll see what everybody said.
+      </p>
+
+    {{else if .Unlocked}}
+      <p class="open">Everybody is done. Here is what everyone thought.</p>
+      {{range .Verdicts}}
+        <article class="verdict{{if .Mine}} mine{{end}}">
+          <h3>{{if .Author}}{{template "avatar" .Author}}{{.Author.Name}}{{else}}Someone{{end}}</h3>
+          <p class="when">{{day .Note.At}}</p>
+          <p class="body">{{.Note.Body}}</p>
+        </article>
+      {{else}}
+        <p class="fine">Nobody wrote anything down. A shame.</p>
+      {{end}}
+    {{else}}
+      <p class="sealed">
+        Sealed &mdash; {{.DoneCount}} of {{.MemberCount}} done.
+        Nobody can read anybody else's verdict until the last person finishes.
+      </p>
+      <span class="bar"><span class="fill {{bar (ratio .DoneCount .MemberCount)}}"></span></span>
+    {{end}}
+
+    {{if .HasEntry}}
+      <h3>Yours</h3>
+      <form method="post" action="/books/{{.Book.ID}}/notes" class="stack" data-draft="verdict-{{.Book.ID}}">
+        <input type="hidden" name="kind" value="verdict">
+        <textarea name="body" rows="8" placeholder="What did you make of it? Nobody sees this until everyone's done."
+                  maxlength="20000">{{.MyVerdict}}</textarea>
+        <button type="submit" class="primary">{{if .MyVerdict}}Update my verdict{{else}}Seal it{{end}}</button>
+      </form>
+      <p class="fine">You can keep editing it right up until the book opens.</p>
+    {{end}}
+  </section>
+
+  {{/* --- marginalia ---------------------------------------------------- */}}
+  <section class="panel">
+    <div class="sec-head">
+      <h2>In the margins</h2>
+      {{template "help" (para
+        "A thought pinned to one point in the book. Everybody else sees it only once they have read that far — so you can react to a twist on page 200 without spoiling anybody."
+        "Pin it at the page you are on in your own copy. The app converts that to a position in the book, so it shows up in everybody else's page numbers, give or take a page."
+        "The best thing here while you are all reading the same book at once. The count at the bottom tells you how many notes are waiting further in, without giving anything away."
+      )}}
+    </div>
+
+    {{if .Margins}}
+      <ol class="margins">
+        {{range .Margins}}
+          <li class="margin{{if .Mine}} mine{{end}}">
+            <span class="m-at">{{if $.IPercent}}{{.AtPage}}%{{else}}p.{{.AtPage}}{{end}}</span>
+            <span class="m-who">{{if .Author}}{{template "avatar" .Author}}{{end}}</span>
+            <p class="m-body">{{.Note.Body}}</p>
+          </li>
+        {{end}}
+      </ol>
+    {{else}}
+      <p class="fine">Nothing in the margins you've reached yet.</p>
+    {{end}}
+
+    {{if .HiddenMargins}}
+      <p class="ahead">
+        {{.HiddenMargins}} note{{if ne .HiddenMargins 1}}s{{end}} further in.
+        {{if .HasEntry}}Keep reading.{{else}}Start the book to catch up.{{end}}
+      </p>
+    {{end}}
+
+    {{if .HasEntry}}
+      <form method="post" action="/books/{{.Book.ID}}/notes" class="stack" data-draft="margin-{{.Book.ID}}">
+        <input type="hidden" name="kind" value="margin">
+        <label for="mp">{{if .IPercent}}Percent{{else}}Page{{end}}</label>
+        <input id="mp" name="page" type="number" min="0"
+               max="{{if .IPercent}}100{{else}}{{.Entry.Pages .Book.Pages}}{{end}}"
+               value="{{.MyPage}}" inputmode="numeric" required>
+        <textarea name="body" rows="3" placeholder="A thought, pinned here. Shown to others only once they reach it."
+                  maxlength="20000"></textarea>
+        <button type="submit">Pin it</button>
+      </form>
+      <p class="fine">
+        Anchored as a fraction of the book, so it reaches everybody else at the
+        right place &mdash; in their page numbers, or their percentage &mdash;
+        give or take a page.
+      </p>
+    {{end}}
+  </section>
+
+</article>
+{{end}}

@@ -1,0 +1,66 @@
+{{define "content"}}
+<section class="duel" {{if .Preload}}data-preload="{{.Preload}}"{{end}}>
+
+  {{if eq .DuelKind "place"}}
+    <div class="sec-head">
+      <h1>Where does it go?</h1>
+      {{template "help" (para
+        "Picking a favourite out of a long list is hard; picking between two books is easy. So the app never asks you to order anything — it just asks which of two you liked more, and works out the rest."
+        "Each answer halves what is left to search, so about six questions place a book however long your list has grown. Stop whenever you like: the answers you already gave are kept, and it picks up exactly where you left off."
+      )}}
+    </div>
+    <p class="lede">
+      Placing <strong>{{.Subject.Title}}</strong>.
+      {{if .Total}}Question {{add .Asked 1}} of at most {{.Total}}.{{end}}
+    </p>
+    <span class="bar"><span class="fill {{bar (ratio .Asked .Total)}}"></span></span>
+  {{else}}
+    <div class="sec-head">
+      <h1>Settle one</h1>
+      {{template "help" (para
+        "Two books you have already ranked, offered so you can change your mind. It favours pairs sitting near each other that you have never directly compared — that is where your list rests on the least evidence."
+        "The winner moves to just above the loser and nothing else shifts. The two are shown in a random order, so the list cannot quietly talk you into agreeing with it."
+      )}}
+    </div>
+    <p class="lede">Two you've already ranked. Which is the better book?</p>
+  {{end}}
+
+  {{if .Left}}
+    <div class="pair">
+      <form method="post" action="{{if eq .DuelKind "place"}}/place/{{.Subject.ID}}{{else}}/duel{{end}}">
+        <input type="hidden" name="winner" value="{{.Left.ID}}">
+        <input type="hidden" name="loser" value="{{.Right.ID}}">
+        <button type="submit" class="pick" data-key="ArrowLeft">
+          {{template "cover" (cov .Left .LeftCover "lg")}}
+          {{template "bookline" .Left}}
+        </button>
+      </form>
+
+      <span class="vs">or</span>
+
+      <form method="post" action="{{if eq .DuelKind "place"}}/place/{{.Subject.ID}}{{else}}/duel{{end}}">
+        <input type="hidden" name="winner" value="{{.Right.ID}}">
+        <input type="hidden" name="loser" value="{{.Left.ID}}">
+        <button type="submit" class="pick" data-key="ArrowRight">
+          {{template "cover" (cov .Right .RightCover "lg")}}
+          {{template "bookline" .Right}}
+        </button>
+      </form>
+    </div>
+
+    <p class="fine">
+      Arrow keys work.
+      {{if eq .DuelKind "place"}}
+        Stop whenever &mdash; it picks up from here next time.
+        <a href="/me">Leave it for now</a>
+      {{else}}
+        The winner moves to just above the loser, and nothing else shifts.
+      {{end}}
+    </p>
+  {{else}}
+    <p class="fine">Finish and place a couple of books first.</p>
+    <p><a class="primary" href="/">Back to the shelf</a></p>
+  {{end}}
+
+</section>
+{{end}}

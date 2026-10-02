@@ -1,0 +1,98 @@
+{{define "content"}}
+<section>
+  <div class="sec-head">
+    <h1>Our hundred</h1>
+    {{template "help" (para
+      "Everybody's personal rankings, averaged into one list — the club's own canon."
+      "Each member's placement is scaled before averaging, so somebody who has ranked thirty books does not outweigh somebody who has ranked five. Each of you contributes an opinion, not a row count."
+      "A book needs at least two readers to appear here: one person's placement is not a club verdict. The number on the right is how far your order differs from Penguin's, scaled to a hundred places — green means you rate it higher than their readers did."
+      "Thin until about five books in. Before that it is averaging very little."
+    )}}
+  </div>
+
+  {{if .Club}}
+    <p class="lede">
+      The average of everybody's placement, for the {{len .Club}} books at least
+      two of you have ranked.
+    </p>
+
+    <ol class="ranked club">
+      {{range .Club}}
+        <li>
+          <span class="r-pos">{{.Position}}</span>
+          {{template "cover" (cov .Book (hascover .Book.ID) "sm")}}
+          <a href="/books/{{.Book.ID}}">{{template "bookline" .Book}}</a>
+          <span class="r-readers">{{.Readers}} read</span>
+          {{/* Penguin put it here; we put it there. Scaled to a hundred, since
+               a club twelve books in has no third-of-a-hundred to give. */}}
+          <span class="r-delta {{if gt .Delta 0}}up{{else if lt .Delta 0}}down{{end}}"
+                title="Penguin's readers put it {{place .Book.Rank}}; scaled to a hundred, you put it {{place .Projected}}">
+            {{if ne .Delta 0}}{{signed .Delta}}{{else}}&mdash;{{end}}
+          </span>
+        </li>
+      {{end}}
+    </ol>
+  {{else}}
+    <p class="fine">
+      Nothing here until two of you have ranked the same book. One person's
+      placement is an opinion, not a canon.
+    </p>
+  {{end}}
+
+  {{if or .Risers .Fallers}}
+    <div class="two-up">
+      {{if .Risers}}
+        <div class="panel">
+          <div class="sec-head">
+            <h2>We rate these higher than Penguin did</h2>
+            {{template "help" (para
+              "Where your club and Penguin's readers disagree most, in your favour."
+              "Your position is scaled onto a hundred places first, so being third of twelve is compared fairly against a rank out of a hundred. Books you happen to agree with Penguin about are left out of both lists — agreement is not a story."
+            )}}
+          </div>
+          <ol class="plain">
+            {{range .Risers}}
+              <li>
+                <a href="/books/{{.Book.ID}}">{{.Book.Title}}</a>
+                <span class="r-delta up">{{signed .Delta}}</span>
+                <span class="fine">their {{place .Book.Rank}} &rarr; our {{place .Projected}}</span>
+              </li>
+            {{end}}
+          </ol>
+        </div>
+      {{end}}
+
+      {{if .Fallers}}
+        <div class="panel">
+          <h2>And lower</h2>
+          <ol class="plain">
+            {{range .Fallers}}
+              <li>
+                <a href="/books/{{.Book.ID}}">{{.Book.Title}}</a>
+                <span class="r-delta down">{{signed .Delta}}</span>
+                <span class="fine">their {{place .Book.Rank}} &rarr; our {{place .Projected}}</span>
+              </li>
+            {{end}}
+          </ol>
+        </div>
+      {{end}}
+    </div>
+  {{end}}
+
+  {{if .ClubSingle}}
+    <section class="panel">
+      <div class="sec-head">
+        <h2>One reader only</h2>
+        {{template "help" (para
+          "Books exactly one of you has ranked, held back from the list above until somebody else has an opinion on them."
+        )}}
+      </div>
+      <ol class="plain">
+        {{range .ClubSingle}}
+          <li><a href="/books/{{.Book.ID}}">{{.Book.Title}}</a></li>
+        {{end}}
+      </ol>
+    </section>
+  {{end}}
+</section>
+{{end}}

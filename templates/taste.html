@@ -1,0 +1,105 @@
+{{define "content"}}
+<section>
+  <div class="sec-head">
+    <h1>Taste</h1>
+    {{template "help" (para
+      "How closely each pair of you agrees, and which books split the club."
+      "The score runs from 100 (you ranked your shared books in the same order) through 0 (no relationship) to −100 (exact opposites). Only books you have BOTH ranked count, re-ranked within that overlap — so reading different amounts never registers as disagreeing."
+      "A pair needs five books in common before a score is shown at all. Below that the number is noise that reads like a fact."
+    )}}
+  </div>
+
+  {{if .Mine}}
+    <h2>You and them</h2>
+    <ul class="pairs">
+      {{range .Mine}}
+        {{$other := .Other $.Me.ID}}
+        <li class="pair-row">
+          {{if $other}}{{template "avatar" $other}}<span class="p-name">{{$other.Name}}</span>{{end}}
+          {{if .Shown}}
+            <span class="p-score {{if gt .Together 50}}good{{else if lt .Together 0}}bad{{end}}">{{.Together}}</span>
+          {{else}}
+            <span class="p-score none">&mdash;</span>
+          {{end}}
+          <span class="p-label">{{.Label}}</span>
+          <span class="fine">{{.Common}} in common</span>
+        </li>
+      {{end}}
+    </ul>
+    <p class="fine">
+      Measured only over the books you have both ranked, re-ranked within that
+      overlap &mdash; so reading different amounts does not count as
+      disagreeing. A score needs five shared books before it means anything.
+    </p>
+  {{end}}
+
+  {{if .Agreements}}
+    <h2>Everyone</h2>
+    <ul class="pairs">
+      {{range .Agreements}}
+        <li class="pair-row">
+          {{if .A}}{{template "avatar" .A}}{{end}}
+          {{if .B}}{{template "avatar" .B}}{{end}}
+          <span class="p-name">
+            {{if .A}}{{.A.Name}}{{end}} &amp; {{if .B}}{{.B.Name}}{{end}}
+          </span>
+          {{if .Shown}}
+            <span class="p-score {{if gt .Together 50}}good{{else if lt .Together 0}}bad{{end}}">{{.Together}}</span>
+          {{else}}
+            <span class="p-score none">&mdash;</span>
+          {{end}}
+          <span class="p-label">{{.Label}}</span>
+        </li>
+      {{end}}
+    </ul>
+  {{end}}
+
+  <div class="two-up">
+    {{if .Divisive}}
+      <div class="panel">
+        <div class="sec-head">
+          <h2>Cannot agree</h2>
+          {{template "help" (para
+            "The books with the widest gap between the member who placed them highest and the one who placed them lowest."
+            "The extremes are the interesting part — one person's third-favourite being another's worst — so this measures the spread rather than an average."
+          )}}
+        </div>
+        <ol class="plain">
+          {{range .Divisive}}
+            <li>
+              <a href="/books/{{.Book.ID}}">{{.Book.Title}}</a>
+              <span class="fine">
+                {{place .Best.Position}} of {{.Best.Of}} for one of you,
+                {{place .Worst.Position}} of {{.Worst.Of}} for another
+              </span>
+            </li>
+          {{end}}
+        </ol>
+      </div>
+    {{end}}
+
+    {{if .Unanimous}}
+      <div class="panel">
+        <div class="sec-head">
+          <h2>Agreed</h2>
+          {{template "help" (para
+            "The opposite: books everybody put in more or less the same place."
+          )}}
+        </div>
+        <ol class="plain">
+          {{range .Unanimous}}
+            <li>
+              <a href="/books/{{.Book.ID}}">{{.Book.Title}}</a>
+              <span class="fine">{{.Readers}} of you, near enough the same place</span>
+            </li>
+          {{end}}
+        </ol>
+      </div>
+    {{end}}
+  </div>
+
+  {{if not .Agreements}}
+    <p class="fine">Nothing to compare yet. Rank some books.</p>
+  {{end}}
+</section>
+{{end}}

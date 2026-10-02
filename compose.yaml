@@ -1,0 +1,48 @@
+services:
+  classics:
+    build: .
+    image: classics:local
+    container_name: classics
+    restart: unless-stopped
+
+    ports:
+      # Loopback only, and this is the actual security boundary.
+      #
+      # Docker writes its own iptables rules AHEAD of the host firewall, so
+      # publishing to 0.0.0.0 would expose the port to the internet no matter
+      # what the cloud firewall says. Binding to 127.0.0.1 means Caddy is the
+      # only route in.
+      #
+      # Port 8082. ../games has 8080 and ../drinks has 8081, and nothing
+      # reconciles those: two apps claiming one port means one container fails
+      # to bind and restart-loops while the other serves perfectly, so the
+      # symptom reads as "the new app is down" rather than "there is a
+      # conflict". The allocation is recorded in ../CLAUDE.md.
+      - "127.0.0.1:8082:8082"
+
+    volumes:
+      # A bind mount rather than a named volume, so the database is a path on
+      # the host that can be copied with scp. Must be owned by uid 10001 — the
+      # unprivileged user inside the image.
+      - /var/lib/classics:/data
+
+    environment:
+      # The ":?" form makes compose refuse to start when a required variable is
+      # missing, rather than booting an app with an empty signing key.
+      #
+      # A new variable has to be added in THREE places: main.go, .env.example,
+      # and here. Forgetting this one fails silently — the app simply sees the
+      # default forever, because the value never reaches the container.
+      CLASSICS_SECRET: ${CLASSICS_SECRET:?set CLASSICS_SECRET in /opt/classics/.env}
+      CLASSICS_INVITE: ${CLASSICS_INVITE:?set CLASSICS_INVITE in /opt/classics/.env}
+      CLASSICS_ADDR: ":8082"
+      CLASSICS_DB: "/data/classics.db"
+      CLASSICS_TZ: ${CLASSICS_TZ:-Europe/Berlin}
+      CLASSICS_SECURE_COOKIES: ${CLASSICS_SECURE_COOKIES:-1}
+      CLASSICS_CSP: ${CLASSICS_CSP:-1}
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

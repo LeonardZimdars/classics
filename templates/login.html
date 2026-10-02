@@ -1,0 +1,21 @@
+{{define "content"}}
+<section class="login">
+  <h1>classics</h1>
+  <p class="lede">Penguin's hundred, ranked by the people actually reading them.</p>
+
+  <form method="post" action="/login" class="stack">
+    <label for="name">Name</label>
+    <input id="name" name="name" type="text" autocomplete="username"
+           value="{{.Name}}" autocapitalize="none" required autofocus>
+
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+    <button type="submit" class="primary">Sign in</button>
+  </form>
+
+  <p class="fine">
+    New here? <a href="/signup">Join the club</a> — you'll need the invite code.
+  </p>
+</section>
+{{end}}
