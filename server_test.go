@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -1041,5 +1042,234 @@ func TestPercentReadersSeeNoPageNumbers(t *testing.T) {
 	paperBody := get(t, srv, "/books/1", paper).Body.String()
 	if !strings.Contains(paperBody, "of 300") {
 		t.Error("the paper reader lost their page count")
+	}
+}
+
+// TestTheManifestIsServedAsAManifest — served as text/plain the manifest is
+// discarded under X-Content-Type-Options: nosniff, and the only symptom is a
+// home screen icon that never appears: the build is happy and the deploy is
+// happy.
+//
+// This is only a real guard because routes() sets the header itself. Left to
+// the mime table it would be a reassuring one: the golang image is Debian and
+// carries /etc/mime.types, which knows this type, while the `scratch` runtime
+// image carries nothing — so the test would pass either way and only
+// production would be wrong.
+func TestTheManifestIsServedAsAManifest(t *testing.T) {
+	srv, _, _, _ := newTestServer(t)
+
+	w := httptest.NewRecorder()
+	// Deliberately no session cookie. A browser fetches the manifest without
+	// credentials, so it must sit outside requireMember.
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/site.webmanifest", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET the manifest with no cookie: %d", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/manifest+json") {
+		t.Fatalf("the manifest went out as %q, which nosniff makes the browser throw away", ct)
+	}
+
+	var m struct {
+		Name     string `json:"name"`
+		StartURL string `json:"start_url"`
+		Display  string `json:"display"`
+		Icons    []struct {
+			Src     string `json:"src"`
+			Type    string `json:"type"`
+			Purpose string `json:"purpose"`
+		} `json:"icons"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatalf("the manifest is not valid JSON: %v", err)
+	}
+	if m.Display != "standalone" {
+		t.Errorf("display is %q; standalone is what drops the browser chrome on a home screen launch", m.Display)
+	}
+	if m.Name == "" || m.StartURL == "" {
+		t.Error("a manifest without a name and a start_url is not installable")
+	}
+
+	// Every icon it names has to actually be in the binary. The manifest is a
+	// list of paths nothing else checks.
+	var maskable bool
+	for _, ic := range m.Icons {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, ic.Src, nil))
+		if w.Code != http.StatusOK {
+			t.Errorf("the manifest names %s, which the server returns %d for", ic.Src, w.Code)
+			continue
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, ic.Type) {
+			t.Errorf("the manifest calls %s a %s; it is served as %q", ic.Src, ic.Type, ct)
+		}
+		if ic.Purpose == "maskable" {
+			maskable = true
+		}
+	}
+	if !maskable {
+		t.Error("no maskable icon: an Android launcher crops the artwork to its own shape")
+	}
+}
+
+// TestThePageOffersAHomeScreenIcon — iOS will not accept an SVG for a touch
+// icon and prefers this declaration over anything in the manifest, so losing it
+// means Add to Home Screen falls back to a screenshot of the page.
+func TestThePageOffersAHomeScreenIcon(t *testing.T) {
+	srv, _, _, _ := newTestServer(t)
+
+	w := httptest.NewRecorder()
+	// The login page, because that is where somebody who has not signed in yet
+	// would add the app to their home screen from.
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/login", nil))
+	page := w.Body.String()
+
+	touch := regexp.MustCompile(`<link rel="apple-touch-icon" href="([^"]+)"`).FindStringSubmatch(page)
+	if touch == nil {
+		t.Fatal("no apple-touch-icon declared")
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, touch[1], nil))
+	if w.Code != http.StatusOK {
+		t.Errorf("the page points at %s, which the server returns %d for", touch[1], w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/png") {
+		t.Errorf("the touch icon is served as %q; iOS wants a PNG", ct)
+	}
+
+	if !strings.Contains(page, `<link rel="manifest"`) {
+		t.Error("no manifest link, so nothing launches standalone")
+	}
+	// Two of them, because the app follows the system scheme and a manifest
+	// carries only one colour. This paints the status bar.
+	for _, scheme := range []string{"light", "dark"} {
+		want := `name="theme-color" media="(prefers-color-scheme: ` + scheme + `)"`
+		if !strings.Contains(page, want) {
+			t.Errorf("no theme-color for the %s scheme", scheme)
+		}
+	}
+}
+
+// readingStrip cuts the "Reading now" section out of a page, so a test can
+// assert about it without matching the hundred book links around it on the
+// shelf.
+func readingStrip(t *testing.T, body string) string {
+	t.Helper()
+	const open = `<section class="now panel">`
+	start := strings.Index(body, open)
+	if start < 0 {
+		return ""
+	}
+	rest := body[start:]
+	end := strings.Index(rest, "</section>")
+	if end < 0 {
+		t.Fatal("the Reading now strip is never closed")
+	}
+	return rest[:end]
+}
+
+// TestTheBookYouAreReadingIsOneTapAway — before this strip the only routes to
+// the book somebody actually had open were the round page and a search through
+// a hundred covers. It is on the shelf and on My list because those are the two
+// pages the header links to.
+func TestTheBookYouAreReadingIsOneTapAway(t *testing.T) {
+	srv, store, members, books := newTestServer(t)
+	ctx := context.Background()
+	me := members[0].ID
+
+	// Nothing open yet: the strip must not render as an empty box.
+	for _, path := range []string{"/", "/me"} {
+		if strip := readingStrip(t, get(t, srv, path, me).Body.String()); strip != "" {
+			t.Errorf("GET %s renders a Reading now strip with nothing in it", path)
+		}
+	}
+
+	if err := store.SetState(ctx, me, books[0].ID, StateReading, UnitPages, 300); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.LogProgress(ctx, me, books[0].ID, 120); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/", "/me"} {
+		strip := readingStrip(t, get(t, srv, path, me).Body.String())
+		if strip == "" {
+			t.Errorf("GET %s has no Reading now strip for an open book", path)
+			continue
+		}
+		if want := fmt.Sprintf(`href="/books/%d"`, books[0].ID); !strings.Contains(strip, want) {
+			t.Errorf("GET %s: the strip does not link to the open book", path)
+		}
+		// In their own edition's pages, not a percentage: this member reads on
+		// paper and said how long their copy is.
+		if !strings.Contains(strip, "p.120 of 300") {
+			t.Errorf("GET %s: the strip does not say where they are: %s", path, strip)
+		}
+	}
+
+	// A book that is finished is no longer open, and drops out.
+	if err := store.SetState(ctx, me, books[0].ID, StateFinished, UnitPages, 300); err != nil {
+		t.Fatal(err)
+	}
+	if strip := readingStrip(t, get(t, srv, "/me", me).Body.String()); strip != "" {
+		t.Error("a finished book is still in the Reading now strip")
+	}
+}
+
+// TestTheReadingNowStripKeepsItsOrder — the viewer's shelf is a map, and
+// ranging over it straight into the view would deal the strip a different order
+// on every reload for anybody reading more than one book.
+func TestTheReadingNowStripKeepsItsOrder(t *testing.T) {
+	srv, store, members, books := newTestServer(t)
+	ctx := context.Background()
+	me := members[0].ID
+
+	// Three open books, deliberately not in id order by how far along they are.
+	for _, b := range []struct {
+		book int
+		page int
+	}{{0, 30}, {1, 240}, {2, 150}} {
+		if err := store.SetState(ctx, me, books[b.book].ID, StateReading, UnitPages, 300); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.LogProgress(ctx, me, books[b.book].ID, b.page); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first := readingStrip(t, get(t, srv, "/me", me).Body.String())
+	if first == "" {
+		t.Fatal("no Reading now strip")
+	}
+	for i := 0; i < 8; i++ {
+		if again := readingStrip(t, get(t, srv, "/me", me).Body.String()); again != first {
+			t.Fatal("the strip came back in a different order on a second request")
+		}
+	}
+
+	// Furthest along first, so the one most likely to be picked up is on top.
+	want := []string{books[1].Title, books[2].Title, books[0].Title}
+	at := -1
+	for _, title := range want {
+		i := strings.Index(first, title)
+		if i < 0 {
+			t.Fatalf("%q is open but not in the strip", title)
+		}
+		if i < at {
+			t.Errorf("%q is out of order: the strip should run furthest-along first", title)
+		}
+		at = i
+	}
+}
+
+// TestSigningOutIsReachableFromTheAccountPage — under 40rem app.css hides the
+// header's sign-out button, because six nav items, a name and a button do not
+// fit on one line at 390px. The account page is where it lives instead, and the
+// name in the header links there.
+func TestSigningOutIsReachableFromTheAccountPage(t *testing.T) {
+	srv, _, members, _ := newTestServer(t)
+
+	body := get(t, srv, "/account", members[0].ID).Body.String()
+	if !strings.Contains(body, `action="/logout"`) {
+		t.Error("no way to sign out from the account page, and the phone header has none either")
 	}
 }

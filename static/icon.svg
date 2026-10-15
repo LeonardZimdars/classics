@@ -1,8 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="classics">
-  <rect width="64" height="64" rx="8" fill="#14110e"/>
-  <rect x="14" y="12" width="16" height="40" rx="2" fill="#d9521f"/>
-  <rect x="34" y="12" width="16" height="40" rx="2" fill="#faf7f2"/>
-  <rect x="14" y="24" width="36" height="16" fill="#14110e"/>
-  <rect x="14" y="26" width="16" height="12" fill="#faf7f2"/>
-  <rect x="34" y="26" width="16" height="12" fill="#d9521f"/>
+<!-- classics — the app mark.
+     Penguin orange, the cream band of an old paperback, a bookmark through it.
+
+     Full bleed and opaque, with no rounded corners of its own: iOS and Android
+     apply their own mask, and a pre-rounded square gets double-rounded and
+     shows dark corners. iOS also ignores transparency, so nothing here may be
+     see-through.
+
+     This file is the master. The PNGs beside it are rasterized from it — see
+     README.md. The colours are app.css's light palette; an icon does not
+     follow the viewer's theme. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="classics">
+  <rect width="512" height="512" fill="#d9521f"/>
+  <rect y="152" width="512" height="208" fill="#faf7f2"/>
+  <path fill="#14110e" d="M309 0h86v408l-43-50-43 50Z"/>
 </svg>

@@ -1,0 +1,15 @@
+<!-- classics — the maskable variant, for Android launchers.
+     Identical to icon.svg except that the bookmark is detached from the top
+     edge. A maskable icon may be cropped to any shape inside the outer 20%, so
+     every part of the mark has to sit within the centred circle of 80%
+     diameter (r 204.8). A ribbon hanging off the top edge cannot — at the
+     ribbon's right edge, x 395, that circle only spans y 105.6 to 406.4, which
+     is what the 110-to-404 run below is measured against.
+
+     The band still bleeds, because it is ground rather than mark and losing
+     its ends to a crop costs nothing. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="classics">
+  <rect width="512" height="512" fill="#d9521f"/>
+  <rect y="152" width="512" height="208" fill="#faf7f2"/>
+  <path fill="#14110e" d="M309 110h86v294l-43-50-43 50Z"/>
+</svg>

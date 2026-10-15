@@ -85,6 +85,8 @@ docker run --rm -v classics-gocache:/cache golang:1.25 \
 | `static/app.css` | The entire design system, hand-written |
 | `static/app.js` | Four jobs: preload the next duel, arrow keys, narrow a long list, rescue drafts. All of it progressive enhancement |
 | `static/covers/` | `001.jpg`–`100.jpg`, committed. Missing ones are fine |
+| `static/icon.svg` | The app mark, and the master every icon PNG beside it is rasterized from. `static/README.md` has the command |
+| `static/site.webmanifest` | What makes *Add to Home Screen* launch standalone rather than in a browser tab |
 | `tools/fetchmeta/` | One-off: fetch covers from Open Library. Never run in production |
 
 ## The ranking is stored, and that is the central design decision
@@ -361,6 +363,97 @@ Go counterpart**. They live together in the final section of `app.css`:
 | `.c0`–`.c9` | `Member.ColourClass()` in `store.go` | A tenth member and no `.c10`: no colour at all |
 | `.w0`–`.w20` | `barClass()` in `chart.go` | `barClass` returns a `.w21`: unstyled bar |
 | `.s-*` | `shelfTile.StateClass()` in `server.go` | A new state in `schema.sql` with no rule here |
+
+## The phone
+
+Under 40rem the layout changes in one coordinated way, and all of it lives in a
+single block at the end of `app.css` rather than beside each component, because
+it is one decision spanning four of them.
+
+**The nav becomes a tab bar, and it is the same element moved.** `position:
+fixed` takes the `<nav>` out of the header's flow and pins it to the bottom of
+the viewport. It is deliberately not a second copy of the six links further down
+the markup: that would be two copies for a screen reader as well, and two places
+to forget when a section is added.
+
+Why it was needed: the header is `flex-wrap`, and at 390px the six links alone
+want about 380px of the 358px available. It wrapped to three rows and ate
+roughly 150px before any content.
+
+**`env(safe-area-inset-*)` only reports real numbers because `layout.html` asks
+for `viewport-fit=cover`.** Without that they are all zero and the bar sits on
+top of the home indicator rather than above it. The same insets pad `.wrap` left
+and right, which is what keeps a notch out of the text in landscape.
+
+**Sign out moved to `/account`** and is hidden in the header below 40rem. Six
+nav items, a name and a button do not fit on one line, and the name is the half
+worth keeping because it is the link to that page.
+`TestSigningOutIsReachableFromTheAccountPage` is what stops the hidden button
+from becoming the only one.
+
+**`.pace-row` stops insisting on five columns.** Its fixed tracks need about
+300px before the bar gets any width at all, which pushed the whole page into
+horizontal scroll below ~360px. On a phone it is flex, and the bar wraps onto a
+line of its own via `order`.
+
+What Go cannot check here is whether anything scrolls sideways. Drive a headless
+Chrome at 320 x 568 and compare
+`document.documentElement.scrollWidth` against `clientWidth`: anything above
+zero is a fixed-width track that has outgrown the screen.
+
+## Reading now
+
+The strip at the top of the shelf and of My list. Before it, the only routes to
+the book somebody actually had open were the round page and a search through a
+hundred covers — two taps and a scroll from anywhere.
+
+It is on those two pages because they are what the header links to: the
+wordmark goes to the shelf from every page, so the open book is one tap from
+anywhere. It is *above* "My hundred" rather than in it, because that list is a
+ranking of finished books and a book in progress has no position in it yet.
+
+Both handlers already load the viewer's shelf, so it costs one `LatestPage` per
+open book — in practice one.
+
+**The order is set explicitly, and that is not decoration.** `Shelf` returns a
+map, so ranging over it into the view deals the strip a different order on every
+reload for anybody reading two books at once.
+`TestTheReadingNowStripKeepsItsOrder` fails without the sort, which was
+confirmed by removing it.
+
+## The home screen
+
+The app is used on phones, so it ships what the two platforms need to install
+it: `site.webmanifest`, an `apple-touch-icon`, and a pair of `theme-color` tags.
+Three things about that are not obvious.
+
+**The mark carries no corner radius of its own.** iOS and Android apply their
+own mask. A pre-rounded square gets rounded twice and shows dark corners against
+the wallpaper. For the same reason it is opaque edge to edge: iOS ignores
+transparency on a touch icon, and a wallpaper can be any colour.
+
+**`apple-touch-icon` is a separate declaration from the manifest's icons**, and
+a PNG, because iOS will not accept an SVG there and prefers that link over
+anything the manifest says. The manifest's `maskable` entry is a *different
+drawing* — `icon-maskable.svg`, with the bookmark detached from the top edge,
+because a maskable icon may be cropped to any shape inside the outer 20% and a
+mark running off the edge cannot survive that.
+
+**`theme-color` is two tags with `media` queries**, because this app follows the
+system scheme and a manifest carries only one colour. They paint the status bar
+area, so they match `--panel` rather than `--bg`: the header sits directly below
+it.
+
+The one that can actually break: **the manifest sets its own `Content-Type` in
+`routes()`**. Nothing in that path knows what a `.webmanifest` is — Go's builtin
+mime table has no entry and the `scratch` runtime image has no `/etc/mime.types`
+— and served as `text/plain` it is discarded under `nosniff`, leaving no symptom
+but an icon that never appears. `mime.AddExtensionType` would also work, and
+would have been the worse choice: the mime table is ambient, the `golang` image
+*is* Debian and *does* carry `/etc/mime.types` with this type in it, so a test
+would pass whether the app registered anything or not and only production would
+be wrong. `TestTheManifestIsServedAsAManifest` is a real guard only because the
+header is set explicitly.
 
 ## Things that will bite you
 

@@ -15,6 +15,17 @@
     {{end}}
   </ul>
 
+  {{/*
+    Sign out lives here as well as in the header, because under 40rem the
+    header has no room for it — see the tab bar section in app.css. Leaving the
+    club is further down and is a different thing entirely: this one you can
+    undo by signing back in.
+  */}}
+  <form class="row" method="post" action="/logout">
+    <button type="submit">Sign out</button>
+    <span class="fine">You can sign back in whenever.</span>
+  </form>
+
   <section class="panel">
     <div class="sec-head">
       <h2>Leave the club</h2>

@@ -14,6 +14,7 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -83,6 +84,27 @@ func (s *Server) routes() {
 	static, _ := fs.Sub(staticFS, "static")
 	files := http.FileServer(http.FS(static))
 	mux.Handle("GET /static/", cacheStatic(http.StripPrefix("/static/", files)))
+
+	// The manifest names its own content type rather than leaving it to the
+	// mime table, which does not know .webmanifest: Go's builtin list has no
+	// entry, and the runtime image is `scratch`, so there is no
+	// /etc/mime.types behind it either. Served as text/plain it is discarded
+	// under the nosniff header above, and the only symptom is a home screen
+	// icon that never appears.
+	//
+	// Setting it here rather than registering the extension is deliberate.
+	// mime.AddExtensionType would work, but the mime table is ambient: the
+	// golang image is Debian and DOES carry /etc/mime.types with this type in
+	// it, so a test would resolve the right answer whether the app registered
+	// anything or not, and only production would be wrong. This way every
+	// environment agrees and TestTheManifestIsServedAsAManifest is a real
+	// guard. An explicit pattern beats the /static/ prefix in the mux, and
+	// http.ServeContent leaves a Content-Type that is already set alone.
+	mux.Handle("GET /static/site.webmanifest", cacheStatic(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/manifest+json")
+			http.StripPrefix("/static/", files).ServeHTTP(w, r)
+		})))
 	mux.Handle("GET /robots.txt", cacheStatic(files))
 
 	// --- members only -----------------------------------------------------
@@ -163,6 +185,11 @@ type view struct {
 	Name   string // echoed back into a rejected login or sign-up form
 
 	Members []Member
+
+	// The books the viewer has open, on every page that offers the strip.
+	// Shared rather than per-page: the shelf and My list are the two places the
+	// header lands on, and the point is that it is in both.
+	ReadingNow []readingNow
 
 	// Shelf
 	Query       string // the shelf search box
@@ -251,6 +278,23 @@ func (t shelfTile) StateClass() string {
 		return "s-unread"
 	}
 	return "s-" + t.State
+}
+
+// readingNow is one book the viewer currently has open, for the "Reading now"
+// strip at the top of the shelf and of My list.
+//
+// It exists because the only routes to the book you are actually reading were
+// the round page and a search through a hundred tiles. Both pages that carry
+// the strip already load the viewer's shelf, so it costs one LatestPage per
+// open book — in practice one.
+type readingNow struct {
+	Book     Book
+	HasCover bool
+	Pct      float64
+	BarClass string
+	Page     int
+	Pages    int
+	Percent  bool // counted on a screen, so the position prints as a percentage
 }
 
 type marginView struct {
@@ -501,6 +545,12 @@ func (s *Server) getShelf(w http.ResponseWriter, r *http.Request) {
 		}
 		tile.BarClass = barClass(tile.Pct)
 		v.Tiles = append(v.Tiles, tile)
+	}
+
+	v.ReadingNow, err = s.readingNowFor(ctx, me.ID, mine, booksByID(books))
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 
 	unplaced := Unplaced(mine, order)
@@ -963,12 +1013,58 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	v.ReadingNow, err = s.readingNowFor(ctx, me.ID, mine, byID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
 	unplaced := Unplaced(mine, order)
 	v.ToPlace = len(unplaced)
 	if len(unplaced) > 0 {
 		v.NextToPlace = unplaced[0]
 	}
 	s.render(w, r, "me.html", v)
+}
+
+// readingNowFor collects the viewer's open books, furthest along first.
+//
+// The order is set explicitly because `mine` is a map: ranging over it straight
+// into the view would reshuffle the strip on every reload for anybody reading
+// two books at once.
+func (s *Server) readingNowFor(ctx context.Context, memberID int64, mine map[int64]ShelfEntry, byID map[int64]Book) ([]readingNow, error) {
+	var out []readingNow
+	for id, e := range mine {
+		if e.State != StateReading {
+			continue
+		}
+		b, ok := byID[id]
+		if !ok {
+			continue
+		}
+		page, err := s.store.LatestPage(ctx, memberID, id)
+		if err != nil {
+			return nil, err
+		}
+		pages := e.Pages(b.Pages)
+		pct := pctOf(page, pages)
+		out = append(out, readingNow{
+			Book:     b,
+			HasCover: s.covers[id],
+			Pct:      pct,
+			BarClass: barClass(pct),
+			Page:     page,
+			Pages:    pages,
+			Percent:  e.TracksPercent(),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Pct != out[j].Pct {
+			return out[i].Pct > out[j].Pct
+		}
+		return out[i].Book.ID < out[j].Book.ID
+	})
+	return out, nil
 }
 
 func (s *Server) getOurs(w http.ResponseWriter, r *http.Request) {

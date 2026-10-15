@@ -168,6 +168,31 @@ img { max-width: 100%; }
  * finding out that a browser disagrees. */
 .grid > [hidden] { display: none; }
 
+/* --- Reading now ------------------------------------------------------- */
+
+/* The strip at the top of the shelf and of My list. One row per open book:
+ * cover and title on the left, how far through on the right, and the bar
+ * spanning underneath both. */
+.now { margin-top: 0; }
+.now-list { list-style: none; margin: .25rem 0 0; padding: 0; }
+.now-item {
+  display: grid; grid-template-columns: 1fr auto;
+  gap: .4rem .75rem; align-items: center;
+  padding: .5rem 0; border-top: 1px solid var(--line);
+}
+.now-item:first-child { border-top: 0; }
+.now-link {
+  display: flex; align-items: center; gap: .75rem;
+  min-height: var(--tap); text-decoration: none;
+}
+.now-link:hover .bl-title { text-decoration: underline; }
+.now-at {
+  font-size: .85rem; color: var(--muted);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+/* Spans both columns, so it lands on a row of its own under the title. */
+.now-item .bar { grid-column: 1 / -1; }
+
 /* --- the shelf --------------------------------------------------------- */
 
 .grid {
@@ -507,6 +532,75 @@ input[type="search"] { width: 100%; }
   margin: .25rem 0; color: var(--accent);
 }
 .projection .eta.none { font-size: 1.1rem; color: var(--muted); font-style: italic; }
+
+/* =======================================================================
+ * THE PHONE
+ *
+ * Everything that changes under 40rem, in one block rather than beside each
+ * component, because it is one layout decision spanning four of them: the nav
+ * leaves the header and becomes a tab bar, the header shrinks to what is left,
+ * the page makes room at the bottom, and the pace rows stop insisting on five
+ * columns.
+ *
+ * The nav is MOVED, not duplicated. position: fixed takes the same <nav> out of
+ * the header's flow and pins it to the bottom of the viewport, so there is one
+ * set of six links in the markup and a screen reader is not read them twice.
+ *
+ * env(safe-area-inset-*) is only non-zero because layout.html asks for
+ * viewport-fit=cover. On a notched iPhone the bottom inset is the home
+ * indicator strip: padding the bar by it puts the bar above the indicator
+ * rather than under it, the way a native tab bar sits.
+ * ===================================================================== */
+
+@media (max-width: 39.999rem) {
+  .top {
+    gap: .5rem;
+    padding: .6rem max(1rem, env(safe-area-inset-right)) .6rem max(1rem, env(safe-area-inset-left));
+  }
+  .wrap {
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+    /* Clear the tab bar, which is out of flow and would otherwise cover the
+     * last thing on every page. */
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+
+  .nav {
+    position: fixed; z-index: 10;
+    left: 0; right: 0; bottom: 0;
+    flex-wrap: nowrap; gap: 0;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .nav a {
+    flex: 1 1 0; min-width: 0;
+    justify-content: center;
+    padding: .4rem .15rem;
+    font-size: .68rem; text-align: center;
+    border-radius: 0;
+  }
+  /* The accent alone is doing the work on a six-item bar; a rule along the top
+   * of the active tab reads at a glance where a colour change does not. */
+  .nav a.on { box-shadow: inset 0 2px 0 var(--accent); }
+  .nav a:hover { background: none; }
+
+  /* Sign out moves to /account, which the name beside it already links to.
+   * Six nav items, a name and a button do not fit on one line at 390px, and
+   * the name is the one worth keeping — it is the way to the account page. */
+  .out button { display: none; }
+
+  /* Five fixed columns need about 300px before the bar gets any width, which
+   * overflows the page below ~360px. Flex instead, and let the bar wrap onto
+   * its own line: the order keeps it last whatever the source order is. */
+  .pace-row {
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: .35rem .5rem;
+  }
+  .pace-row .p-name { flex: 1 1 auto; min-width: 0; }
+  .pace-row .bar { flex: 1 0 100%; order: 2; }
+  .pace-row .p-score, .pace-row .fine { order: 1; }
+}
 
 /* =======================================================================
  * CLASSES THAT EXIST ONLY BECAUSE OF THE CONTENT-SECURITY-POLICY

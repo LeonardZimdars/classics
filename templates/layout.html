@@ -2,12 +2,35 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+{{/* viewport-fit=cover is what makes env(safe-area-inset-*) report real
+     numbers. Without it they are all zero, and the tab bar in app.css
+     would sit on top of the home indicator instead of above it. */}}
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
 <title>classics</title>
 <link rel="stylesheet" href="/static/app.css?v={{.Ver}}">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+{{/*
+  Added to the home screen, this is a standalone app with no browser chrome, so
+  everything below is what the two platforms read to make that happen.
+
+  apple-touch-icon is a PNG because iOS will not accept an SVG here, and it is a
+  separate declaration from the manifest's icons because iOS prefers this one.
+  apple-mobile-web-app-capable is the pre-16.4 way of asking for standalone; the
+  manifest's "display" covers it on anything newer, and the old tag costs
+  nothing.
+
+  theme-color is split in two because this app follows the system scheme and a
+  manifest can only carry one colour. It paints the status bar area, so it
+  matches --panel rather than --bg: the header sits directly below it.
+*/}}
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="manifest" href="/static/site.webmanifest">
+<meta name="apple-mobile-web-app-title" content="classics">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fffdfa">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c1916">
 <script src="/static/app.js?v={{.Ver}}" defer></script>
 </head>
 <body>
@@ -15,7 +38,13 @@
 {{if .Me}}
 <header class="top">
   <a class="brand" href="/">classics</a>
-  <nav class="nav">
+  {{/*
+    This nav stays inside the header. Under 40rem app.css gives it
+    position: fixed and it becomes the tab bar at the bottom of the screen —
+    the same element moved, rather than a second copy of six links that a
+    screen reader would have to read twice.
+  */}}
+  <nav class="nav" aria-label="Sections">
     <a href="/"      class="{{if eq .Nav "shelf"}}on{{end}}">Shelf</a>
     <a href="/round" class="{{if eq .Nav "round"}}on{{end}}">Round</a>
     <a href="/me"    class="{{if eq .Nav "me"}}on{{end}}">My&nbsp;list</a>
@@ -81,6 +110,41 @@
     {{range .}}<p>{{.}}</p>{{end}}
   </div>
 </details>
+{{end}}
+
+{{/*
+  The books the viewer has open. Rendered at the top of the shelf and of My
+  list, which are the two pages the header lands on, so that the book somebody
+  is actually reading is one tap from anywhere instead of two and a scroll
+  through a hundred covers.
+
+  Takes the slice directly: {{template "readingnow" .ReadingNow}}.
+*/}}
+{{define "readingnow"}}
+  {{if .}}
+    <section class="now panel">
+      <div class="sec-head">
+        <h2>Reading now</h2>
+        {{template "help" (para
+          "Whatever you have open, and how far through it you are. It is here so the book you are actually reading is a tap away from any page, rather than a scroll through a hundred covers."
+          "Tap one to log where you got to, leave a note in the margin, or read what everybody made of it once the club is done."
+          "A book joins this list when you start it on its own page, and leaves when you finish or give up."
+        )}}
+      </div>
+      <ul class="now-list">
+        {{range .}}
+          <li class="now-item">
+            <a class="now-link" href="/books/{{.Book.ID}}">
+              {{template "cover" (cov .Book .HasCover "sm")}}
+              {{template "bookline" .Book}}
+            </a>
+            <span class="now-at">{{if .Percent}}{{pct .Pct}}%{{else}}p.{{.Page}} of {{.Pages}}{{end}}</span>
+            <span class="bar"><span class="fill {{.BarClass}}"></span></span>
+          </li>
+        {{end}}
+      </ul>
+    </section>
+  {{end}}
 {{end}}
 
 {{define "bookline"}}

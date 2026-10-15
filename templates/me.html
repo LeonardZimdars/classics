@@ -9,6 +9,8 @@
     )}}
   </div>
 
+  {{template "readingnow" .ReadingNow}}
+
   {{if .ToPlace}}
     <p class="callout">
       {{.ToPlace}} finished {{if eq .ToPlace 1}}book{{else}}books{{end}} not placed yet.

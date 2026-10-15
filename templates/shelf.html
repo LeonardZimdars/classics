@@ -9,6 +9,8 @@
       "The search box narrows by title or author as you type. Every word has to match, so \"austen pers\" finds Persuasion. It also works as a plain web search with JavaScript off, and a filtered shelf is a link you can send somebody."
     )}}
   </div>
+  {{template "readingnow" .ReadingNow}}
+
   {{/*
     A real form, so the search works with JavaScript off and a filtered shelf is
     a URL you can send to somebody. app.js filters the same tiles live on top of
