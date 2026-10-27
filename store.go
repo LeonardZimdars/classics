@@ -132,29 +132,73 @@ func (s *Store) hasColumn(ctx context.Context, table, column string) (bool, erro
 
 // ---------------------------------------------------------------- seeding ---
 
+// rankParkingOffset moves every existing rank out of the range the catalogue
+// uses, so that rewriting them cannot collide with the UNIQUE index on the way
+// through. Any value above 100 would do; this one leaves a parked number
+// obviously artificial if it is ever seen in a dump.
+const rankParkingOffset = 1000
+
+// seedBooks fills an empty catalogue, and reconciles one that is already there.
+//
+// It used to only fill, returning early the moment the table had rows — so the
+// embedded file was read exactly once in the life of a database and ignored
+// forever after. That was fine while the catalogue was believed correct. It was
+// not: it had been curated against a secondary source, and against Penguin's
+// published list 57 of the hundred ranks were wrong and fourteen of the books
+// were not on that list at all.
+//
+// Correcting it by hand on the server was not practical, because `rank` is
+// UNIQUE and the corrections collide with each other halfway through unless
+// every row moves inside one transaction. So the reconcile lives here and runs
+// at every boot. Against a database that already matches the file, every
+// statement is a no-op.
 func (s *Store) seedBooks(ctx context.Context, raw []byte) error {
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM books`).Scan(&n); err != nil {
-		return err
-	}
-	if n > 0 {
-		return nil
-	}
 	books, err := parseBooks(raw)
 	if err != nil {
 		return err
 	}
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE books SET rank = rank + ?`, rankParkingOffset); err != nil {
+		return err
+	}
+
 	for _, b := range books {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO books (id, rank, title, author, year, pages) VALUES (?, ?, ?, ?, ?, ?)`,
-			b.Rank, b.Rank, b.Title, b.Author, b.Year, b.Pages); err != nil {
+		// Keyed by id, never by rank. A book's id is what every shelf row,
+		// reading, note and placement references, and what its cover file is
+		// named after; its rank is Penguin's readers' opinion and is free to
+		// move underneath it.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO books (id, rank, title, author, year, pages)
+			VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				rank   = excluded.rank,
+				title  = excluded.title,
+				author = excluded.author,
+				year   = excluded.year,
+				pages  = excluded.pages`,
+			b.ID, b.Rank, b.Title, b.Author, b.Year, b.Pages); err != nil {
 			return fmt.Errorf("seed book %q: %w", b.Title, err)
 		}
+	}
+
+	// Anything still parked is a row whose id the file no longer knows about.
+	// That cannot be reconciled by guessing — somebody may have written notes
+	// against it — so fail at boot, loudly, rather than leave a book carrying
+	// an absurd rank in the shelf.
+	var orphans int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM books WHERE rank > ?`, rankParkingOffset).Scan(&orphans); err != nil {
+		return err
+	}
+	if orphans > 0 {
+		return fmt.Errorf("catalogue: %d book(s) in the database are not in books.json", orphans)
 	}
 	return tx.Commit()
 }

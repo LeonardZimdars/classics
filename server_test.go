@@ -221,7 +221,7 @@ func TestSealedVerdictsNeverReachTheBrowser(t *testing.T) {
 
 	// Member 0 is done and looking at the page; member 1's verdict must not be
 	// on it, because member 2 has not finished.
-	page := get(t, srv, "/books/1", members[0].ID).Body.String()
+	page := get(t, srv, fmt.Sprintf("/books/%d", book), members[0].ID).Body.String()
 	if strings.Contains(page, secret) {
 		t.Fatal("a sealed verdict was rendered to another member")
 	}
@@ -230,7 +230,7 @@ func TestSealedVerdictsNeverReachTheBrowser(t *testing.T) {
 	}
 
 	// The author can always see their own.
-	own := get(t, srv, "/books/1", members[1].ID).Body.String()
+	own := get(t, srv, fmt.Sprintf("/books/%d", book), members[1].ID).Body.String()
 	if !strings.Contains(own, secret) {
 		t.Error("a member cannot see their own verdict while the book is sealed")
 	}
@@ -239,7 +239,7 @@ func TestSealedVerdictsNeverReachTheBrowser(t *testing.T) {
 	if err := store.SetState(ctx, members[len(members)-1].ID, book, StateFinished, UnitPages, 0); err != nil {
 		t.Fatal(err)
 	}
-	opened := get(t, srv, "/books/1", members[0].ID).Body.String()
+	opened := get(t, srv, fmt.Sprintf("/books/%d", book), members[0].ID).Body.String()
 	if !strings.Contains(opened, secret) {
 		t.Fatal("the vault did not open once everybody had finished")
 	}
@@ -269,7 +269,7 @@ func TestMarginaliaArriveInTheReadersOwnPageNumbers(t *testing.T) {
 	if err := store.LogProgress(ctx, reader, book, 117); err != nil { // 39%
 		t.Fatal(err)
 	}
-	behind := get(t, srv, "/books/1", reader).Body.String()
+	behind := get(t, srv, fmt.Sprintf("/books/%d", book), reader).Body.String()
 	if strings.Contains(behind, "the bit with the horse") {
 		t.Fatal("a note 40% in was shown to a reader 39% in")
 	}
@@ -281,7 +281,7 @@ func TestMarginaliaArriveInTheReadersOwnPageNumbers(t *testing.T) {
 	if err := store.LogProgress(ctx, reader, book, 123); err != nil { // 41%
 		t.Fatal(err)
 	}
-	past := get(t, srv, "/books/1", reader).Body.String()
+	past := get(t, srv, fmt.Sprintf("/books/%d", book), reader).Body.String()
 	if !strings.Contains(past, "the bit with the horse") {
 		t.Fatal("a note 40% in was hidden from a reader 41% in")
 	}
@@ -711,10 +711,10 @@ func TestPermanentlyInvalidInputIs422(t *testing.T) {
 		path string
 		form url.Values
 	}{
-		{"/books/1/state", url.Values{"state": {"pondering"}}},
-		{"/books/1/progress", url.Values{"page": {"99999"}}},
-		{"/books/1/notes", url.Values{"kind": {"verdict"}, "body": {"   "}}},
-		{"/books/1/notes", url.Values{"kind": {"interpretive dance"}, "body": {"x"}}},
+		{fmt.Sprintf("/books/%d/state", books[0].ID), url.Values{"state": {"pondering"}}},
+		{fmt.Sprintf("/books/%d/progress", books[0].ID), url.Values{"page": {"99999"}}},
+		{fmt.Sprintf("/books/%d/notes", books[0].ID), url.Values{"kind": {"verdict"}, "body": {"   "}}},
+		{fmt.Sprintf("/books/%d/notes", books[0].ID), url.Values{"kind": {"interpretive dance"}, "body": {"x"}}},
 		{"/round", url.Values{"book_id": {"1"}, "target_on": {"whenever"}}},
 	}
 	for _, tc := range cases {
@@ -959,7 +959,7 @@ func TestTheShelfSearchWorksWithoutJavaScript(t *testing.T) {
 		want int
 		must string
 	}{
-		{"austen", 2, "Pride and Prejudice"},
+		{"austen", 3, "Pride and Prejudice"}, // Pride, Persuasion, Sense and Sensibility
 		{"gatsby", 1, "The Great Gatsby"},
 		{"austen pers", 1, "Persuasion"},            // every word must match
 		{"GATSBY", 1, "The Great Gatsby"},           // case-insensitive
@@ -1018,7 +1018,7 @@ func TestPercentReadersSeeNoPageNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body := get(t, srv, "/books/1", kindle).Body.String()
+	body := get(t, srv, fmt.Sprintf("/books/%d", book), kindle).Body.String()
 
 	if !strings.Contains(body, "60% through") {
 		t.Errorf("the status line does not read as a percentage")
@@ -1039,7 +1039,7 @@ func TestPercentReadersSeeNoPageNumbers(t *testing.T) {
 	}
 
 	// And the paper reader still sees pages for the same book.
-	paperBody := get(t, srv, "/books/1", paper).Body.String()
+	paperBody := get(t, srv, fmt.Sprintf("/books/%d", book), paper).Body.String()
 	if !strings.Contains(paperBody, "of 300") {
 		t.Error("the paper reader lost their page count")
 	}

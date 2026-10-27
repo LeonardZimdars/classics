@@ -21,7 +21,17 @@ import (
 // that uses shelf.edition_pages, because editions disagree by hundreds of
 // pages and a page number means nothing without one.
 
+// `id` is the book's stable identity and is deliberately NOT its rank.
+//
+// They were the same number until the catalogue was corrected against
+// Penguin's published list, which moved 57 of the hundred. Everything the club
+// writes — a shelf row, a reading, a note, a placement — references a book by
+// id, and the cover files are named by it, so id has to stay put while rank is
+// free to be whatever Penguin's readers actually voted. Renumbering ids to
+// match rank again would silently repoint every one of those rows at a
+// different book.
 type seedBook struct {
+	ID     int    `json:"id"`
 	Rank   int    `json:"rank"`
 	Title  string `json:"title"`
 	Author string `json:"author"`
@@ -43,10 +53,15 @@ func parseBooks(raw []byte) ([]seedBook, error) {
 		return nil, fmt.Errorf("books.json: empty catalogue")
 	}
 
+	seenID := map[int]bool{}
 	seenRank := map[int]bool{}
 	seenTitle := map[string]bool{}
 	for i, b := range books {
 		switch {
+		case b.ID <= 0:
+			return nil, fmt.Errorf("books.json entry %d: id %d is not positive", i, b.ID)
+		case seenID[b.ID]:
+			return nil, fmt.Errorf("books.json: id %d appears twice", b.ID)
 		case b.Rank <= 0:
 			return nil, fmt.Errorf("books.json entry %d: rank %d is not positive", i, b.Rank)
 		case seenRank[b.Rank]:
@@ -64,6 +79,7 @@ func parseBooks(raw []byte) ([]seedBook, error) {
 			// decodes to — so it is always a mistake rather than a date.
 			return nil, fmt.Errorf("books.json %q: missing year", b.Title)
 		}
+		seenID[b.ID] = true
 		seenRank[b.Rank] = true
 		seenTitle[b.Title] = true
 	}

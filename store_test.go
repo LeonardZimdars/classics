@@ -59,13 +59,128 @@ func TestCatalogueSeedsAllHundred(t *testing.T) {
 	if len(books) != 100 {
 		t.Fatalf("seeded %d books, want 100", len(books))
 	}
+	seen := map[int64]bool{}
 	for i, b := range books {
 		if b.Rank != i+1 {
 			t.Fatalf("book %d has rank %d; Books() must come back in Penguin order", i, b.Rank)
 		}
-		if b.ID != int64(b.Rank) {
-			t.Errorf("%q: id %d != rank %d; the cover filename depends on this", b.Title, b.ID, b.Rank)
+		// id and rank are deliberately NOT the same number any more. They were
+		// until the catalogue was corrected against Penguin's published list,
+		// which moved 57 of the hundred; ids had to stay put because every
+		// shelf row, reading, note and placement references one, and because
+		// the cover files are named after them.
+		if seen[b.ID] {
+			t.Errorf("%q: id %d is used twice", b.Title, b.ID)
 		}
+		seen[b.ID] = true
+		// Covers are "%03d.jpg" of the id, so an id outside three digits would
+		// silently stop resolving.
+		if b.ID < 1 || b.ID > 999 {
+			t.Errorf("%q: id %d does not fit the %%03d cover filename", b.Title, b.ID)
+		}
+	}
+}
+
+// TestTheCatalogueIsCorrectedOnAnExistingDatabase — the catalogue shipped
+// wrong: curated against a secondary source, it had 57 of the hundred ranks
+// adrift from Penguin's published list and fourteen books that were not on it.
+// Seeding used to run only against an empty table, so a live database would
+// have kept the bad list forever. It now reconciles by id at every boot, and
+// the point of doing it by id is that nobody's reading survives being
+// renumbered.
+func TestTheCatalogueIsCorrectedOnAnExistingDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "corrected.db")
+
+	before := []byte(`[
+		{"id":1,"rank":1,"title":"The Great Gatsby","author":"F. Scott Fitzgerald","year":1925,"pages":192},
+		{"id":2,"rank":2,"title":"Zen and the Art of Motorcycle Maintenance","author":"Robert M. Pirsig","year":1974,"pages":448},
+		{"id":3,"rank":3,"title":"Pride and Prejudice","author":"Jane Austen","year":1813,"pages":480}]`)
+
+	first, err := Open(ctx, path, schemaSQL, before)
+	if err != nil {
+		t.Fatalf("first open: %v", err)
+	}
+	me := join(t, first, "Nora")
+	if err := first.SetState(ctx, me.ID, 1, StateReading, UnitPages, 300); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.LogProgress(ctx, me.ID, 1, 120); err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+
+	// The same ids, the real ranks, and the book that was never on the list
+	// replaced by one that is.
+	after := []byte(`[
+		{"id":1,"rank":3,"title":"The Great Gatsby","author":"F. Scott Fitzgerald","year":1925,"pages":192},
+		{"id":2,"rank":2,"title":"To Kill a Mockingbird","author":"Harper Lee","year":1960,"pages":320},
+		{"id":3,"rank":1,"title":"Pride and Prejudice","author":"Jane Austen","year":1813,"pages":480}]`)
+
+	second, err := Open(ctx, path, schemaSQL, after)
+	if err != nil {
+		t.Fatalf("reopening with the corrected catalogue: %v", err)
+	}
+	defer second.Close()
+
+	books, err := second.Books(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(books) != 3 {
+		t.Fatalf("the reconcile left %d books, want 3", len(books))
+	}
+	want := []struct {
+		rank  int
+		id    int64
+		title string
+	}{{1, 3, "Pride and Prejudice"}, {2, 2, "To Kill a Mockingbird"}, {3, 1, "The Great Gatsby"}}
+	for i, w := range want {
+		if books[i].Rank != w.rank || books[i].ID != w.id || books[i].Title != w.title {
+			t.Errorf("position %d is id %d rank %d %q; want id %d rank %d %q",
+				i, books[i].ID, books[i].Rank, books[i].Title, w.id, w.rank, w.title)
+		}
+	}
+
+	// And the reading written before the correction still points at the same
+	// book, which is the entire reason the reconcile is keyed on id.
+	entry, ok, err := second.ShelfFor(ctx, me.ID, 1)
+	if err != nil || !ok {
+		t.Fatalf("the shelf row did not survive the correction: ok=%v err=%v", ok, err)
+	}
+	if entry.State != StateReading || entry.EditionPages != 300 {
+		t.Errorf("the shelf row changed: %+v", entry)
+	}
+	if page, err := second.LatestPage(ctx, me.ID, 1); err != nil || page != 120 {
+		t.Errorf("the logged reading is %d, want 120 (err %v)", page, err)
+	}
+}
+
+// TestABookTheCatalogueNoLongerKnowsIsRefused — a row whose id has vanished
+// from books.json cannot be reconciled by guessing, because somebody may have
+// written against it. Boot must fail rather than leave it carrying a parked
+// rank in the middle of the shelf.
+func TestABookTheCatalogueNoLongerKnowsIsRefused(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "orphan.db")
+
+	two := []byte(`[
+		{"id":1,"rank":1,"title":"A","author":"X","year":1900,"pages":10},
+		{"id":2,"rank":2,"title":"B","author":"Y","year":1900,"pages":10}]`)
+	first, err := Open(ctx, path, schemaSQL, two)
+	if err != nil {
+		t.Fatalf("first open: %v", err)
+	}
+	first.Close()
+
+	one := []byte(`[{"id":1,"rank":1,"title":"A","author":"X","year":1900,"pages":10}]`)
+	second, err := Open(ctx, path, schemaSQL, one)
+	if err == nil {
+		second.Close()
+		t.Fatal("a book missing from the catalogue was accepted silently")
+	}
+	if !strings.Contains(err.Error(), "not in books.json") {
+		t.Errorf("unhelpful error: %v", err)
 	}
 }
 
@@ -107,12 +222,13 @@ func TestSchemaIsIdempotentAndSeedsOnce(t *testing.T) {
 
 func TestBadCatalogueIsRefused(t *testing.T) {
 	cases := map[string]string{
-		"duplicate rank":  `[{"rank":1,"title":"A","author":"X","year":1900,"pages":10},{"rank":1,"title":"B","author":"Y","year":1900,"pages":10}]`,
-		"duplicate title": `[{"rank":1,"title":"A","author":"X","year":1900,"pages":10},{"rank":2,"title":"A","author":"Y","year":1900,"pages":10}]`,
-		"missing year":    `[{"rank":1,"title":"A","author":"X","pages":10}]`,
-		"zero pages":      `[{"rank":1,"title":"A","author":"X","year":1900,"pages":0}]`,
-		"empty author":    `[{"rank":1,"title":"A","author":"","year":1900,"pages":10}]`,
+		"duplicate rank":  `[{"id":1,"rank":1,"title":"A","author":"X","year":1900,"pages":10},{"id":2,"rank":1,"title":"B","author":"Y","year":1900,"pages":10}]`,
+		"duplicate title": `[{"id":1,"rank":1,"title":"A","author":"X","year":1900,"pages":10},{"id":2,"rank":2,"title":"A","author":"Y","year":1900,"pages":10}]`,
+		"missing year":    `[{"id":1,"rank":1,"title":"A","author":"X","pages":10}]`,
+		"zero pages":      `[{"id":1,"rank":1,"title":"A","author":"X","year":1900,"pages":0}]`,
+		"empty author":    `[{"id":1,"rank":1,"title":"A","author":"","year":1900,"pages":10}]`,
 		"empty":           `[]`,
+		"duplicate id":    `[{"id":1,"rank":1,"title":"A","author":"X","year":1900,"pages":10},{"id":1,"rank":2,"title":"B","author":"Y","year":1900,"pages":10}]`,
 		"unknown field":   `[{"rank":1,"title":"A","author":"X","year":1900,"pages":10,"isbn":"x"}]`,
 	}
 	for name, raw := range cases {

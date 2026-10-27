@@ -2,7 +2,7 @@
 //
 //	go run ./tools/fetchmeta              # fetch what is missing
 //	go run ./tools/fetchmeta -force       # re-fetch everything
-//	go run ./tools/fetchmeta -only 57     # just one, after fixing it by hand
+//	go run ./tools/fetchmeta -only 57     # just one BOOK ID, after fixing it by hand
 //
 // It is a one-off development tool and is never run in production — the covers
 // it writes are committed to the repository and embedded in the binary, so the
@@ -44,6 +44,7 @@ const userAgent = "classics-bookclub/1.0 (private book club tool; github.com/Leo
 const politeDelay = time.Second
 
 type book struct {
+	ID     int    `json:"id"`
 	Rank   int    `json:"rank"`
 	Title  string `json:"title"`
 	Author string `json:"author"`
@@ -65,7 +66,7 @@ func main() {
 		catalogue = flag.String("books", "books.json", "path to the catalogue")
 		outDir    = flag.String("out", filepath.Join("static", "covers"), "where to write covers")
 		force     = flag.Bool("force", false, "re-fetch covers that already exist")
-		only      = flag.Int("only", 0, "fetch just this one rank")
+		only      = flag.Int("only", 0, "fetch just this one book id")
 	)
 	flag.Parse()
 
@@ -96,10 +97,13 @@ func run(cataloguePath, outDir string, force bool, only int) error {
 	)
 
 	for _, b := range books {
-		if only != 0 && b.Rank != only {
+		if only != 0 && b.ID != only {
 			continue
 		}
-		dest := filepath.Join(outDir, fmt.Sprintf("%03d.jpg", b.Rank))
+		// Named by id, never by rank. They were the same number until the
+		// catalogue was corrected against Penguin's list; a cover named by rank
+		// would now be attached to whichever book moved into that position.
+		dest := filepath.Join(outDir, fmt.Sprintf("%03d.jpg", b.ID))
 		if !force {
 			if _, err := os.Stat(dest); err == nil {
 				skipped++
@@ -109,13 +113,13 @@ func run(cataloguePath, outDir string, force bool, only int) error {
 
 		doc, err := search(client, b)
 		if err != nil {
-			fmt.Printf("%3d  %-44s SEARCH FAILED: %v\n", b.Rank, trim(b.Title, 44), err)
+			fmt.Printf("%3d  %-44s SEARCH FAILED: %v\n", b.ID, trim(b.Title, 44), err)
 			missing = append(missing, b)
 			time.Sleep(politeDelay)
 			continue
 		}
 		if doc == nil || doc.CoverID == 0 {
-			fmt.Printf("%3d  %-44s no cover found\n", b.Rank, trim(b.Title, 44))
+			fmt.Printf("%3d  %-44s no cover found\n", b.ID, trim(b.Title, 44))
 			missing = append(missing, b)
 			time.Sleep(politeDelay)
 			continue
@@ -127,16 +131,16 @@ func run(cataloguePath, outDir string, force bool, only int) error {
 		if doc.FirstPublishYear != 0 && b.Year > 0 && doc.FirstPublishYear != b.Year {
 			yearDisagrees = append(yearDisagrees, fmt.Sprintf(
 				"%3d  %-40s catalogue says %d, Open Library says %d  (matched %q by %s)",
-				b.Rank, trim(b.Title, 40), b.Year, doc.FirstPublishYear,
+				b.ID, trim(b.Title, 40), b.Year, doc.FirstPublishYear,
 				trim(doc.Title, 30), firstOf(doc.AuthorName)))
 		}
 
 		n, err := download(client, fmt.Sprintf("https://covers.openlibrary.org/b/id/%d-L.jpg", doc.CoverID), dest)
 		if err != nil {
-			fmt.Printf("%3d  %-44s DOWNLOAD FAILED: %v\n", b.Rank, trim(b.Title, 44), err)
+			fmt.Printf("%3d  %-44s DOWNLOAD FAILED: %v\n", b.ID, trim(b.Title, 44), err)
 			missing = append(missing, b)
 		} else {
-			fmt.Printf("%3d  %-44s %6d bytes\n", b.Rank, trim(b.Title, 44), n)
+			fmt.Printf("%3d  %-44s %6d bytes\n", b.ID, trim(b.Title, 44), n)
 			fetched++
 		}
 		time.Sleep(politeDelay)
@@ -146,7 +150,7 @@ func run(cataloguePath, outDir string, force bool, only int) error {
 	if len(missing) > 0 {
 		fmt.Println("\nNo cover (the app will draw a typographic tile instead):")
 		for _, b := range missing {
-			fmt.Printf("  %3d  %s — %s\n", b.Rank, b.Title, b.Author)
+			fmt.Printf("  %3d  %s — %s\n", b.ID, b.Title, b.Author)
 		}
 	}
 	if len(yearDisagrees) > 0 {
@@ -155,7 +159,7 @@ func run(cataloguePath, outDir string, force bool, only int) error {
 			fmt.Println("  " + line)
 		}
 	}
-	fmt.Println("\nNow open the shelf and look at it. Delete anything wrong and re-run with -only <rank>.")
+	fmt.Println("\nNow open the shelf and look at it. Delete anything wrong and re-run with -only <id>.")
 	return nil
 }
 

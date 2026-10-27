@@ -76,7 +76,7 @@ docker run --rm -v classics-gocache:/cache golang:1.25 \
 | `auth.go` | Sign-up invite code, per-member passwords (argon2id), the signed session cookie |
 | `schema.sql` | The whole database, embedded, applied idempotently at every boot. New columns also need `addedColumns` in `store.go` |
 | `books.go` | Parses and validates the embedded catalogue |
-| `books.json` | The hundred, curated by hand. `rank` is Penguin's reader vote |
+| `books.json` | The hundred. `id` is the book's stable identity, `rank` is Penguin's reader-voted position, and they are **not** the same number |
 | `rank.go` | Binary insertion, the refinement move, the club aggregate |
 | `taste.go` | Spearman agreement, divisiveness, the comparison with Penguin |
 | `pace.go` | Progress series and the finish-the-hundred projection |
@@ -88,6 +88,56 @@ docker run --rm -v classics-gocache:/cache golang:1.25 \
 | `static/icon.svg` | The app mark, and the master every icon PNG beside it is rasterized from. `static/README.md` has the command |
 | `static/site.webmanifest` | What makes *Add to Home Screen* launch standalone rather than in a browser tab |
 | `tools/fetchmeta/` | One-off: fetch covers from Open Library. Never run in production |
+
+## The catalogue: `id` is not `rank`
+
+They were the same number for the first three weeks of this app's life, and
+that was a bug waiting to be found.
+
+The catalogue had been curated against a secondary source rather than Penguin's
+own page. Checked against [the published
+list](https://www.penguin.co.uk/discover/articles/100-must-read-classic-books),
+86 of the hundred titles were right but **57 of their ranks were wrong** — some
+wildly, Huckleberry Finn at 31 against a real 73 — and **14 of the books were
+not on the list at all**, Zen and the Art of Motorcycle Maintenance among them.
+The top was scrambled too: Penguin's number one is *Pride and Prejudice*, not
+*The Great Gatsby*.
+
+That matters because `rank` is the entire baseline for the ours-versus-Penguin
+comparison — `/ours`, the risers and fallers, the delta column. The club's own
+ranking was never affected: that is built from their own duels and references
+books by id.
+
+**The correction keeps every id exactly where it was.** A book's id is what
+every shelf row, reading, note, placement and vote references, and what its
+cover file is named after. Renumbering ids to match the corrected ranks would
+have silently repointed all of it at different books, and would have invalidated
+roughly 86 cover files instead of 14. So `books.json` now carries an explicit
+`id` alongside `rank`, and `rank` is free to be whatever Penguin's readers
+actually voted.
+
+Three consequences worth knowing:
+
+- **`seedBooks` no longer seeds once.** It used to return the moment the table
+  had rows, which meant the embedded catalogue was read exactly once in the life
+  of a database and ignored forever after — so a live database would have kept
+  the wrong list permanently. It now reconciles by id at every boot, and is a
+  no-op against a database that already matches.
+- **Rewriting ranks needs every row to move at once.** `rank` is `UNIQUE`, so
+  the corrections collide with each other halfway through. `rankParkingOffset`
+  parks every existing rank above the range the file uses, inside the same
+  transaction, before the new values land.
+- **A row whose id has vanished from the file fails the boot.** It cannot be
+  reconciled by guessing, because somebody may have written against it.
+  `TestABookTheCatalogueNoLongerKnowsIsRefused`.
+
+`TestTheCatalogueIsCorrectedOnAnExistingDatabase` is the one that matters: it
+seeds a database with the old wrong list, writes a reading against a book,
+reopens with the corrected catalogue, and checks the ranks moved while the
+reading still points at the same book.
+
+`tools/fetchmeta`'s `-only` flag takes an **id**, not a rank, for the same
+reason the filenames do.
 
 ## The ranking is stored, and that is the central design decision
 
