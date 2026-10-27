@@ -1273,3 +1273,64 @@ func TestSigningOutIsReachableFromTheAccountPage(t *testing.T) {
 		t.Error("no way to sign out from the account page, and the phone header has none either")
 	}
 }
+
+// between returns what sits after `from` and before the next `to`.
+func between(s, from, to string) string {
+	i := strings.Index(s, from)
+	if i < 0 {
+		return ""
+	}
+	rest := s[i+len(from):]
+	j := strings.Index(rest, to)
+	if j < 0 {
+		return rest
+	}
+	return rest[:j]
+}
+
+// TestFinishingIsNotTheProgressFormsSubmitButton — a real member ended a book
+// she was a quarter of the way through, because the only orange button on the
+// page was "I've finished" sitting two lines under an unstyled "Log it", and
+// it read as the submit for the progress form above it.
+//
+// So: the control pressed every few days carries the emphasis, and the one
+// pressed once per book is behind a disclosure. A finish leads straight into
+// placing the book in a ranking and there is no way back from it, which is why
+// the distance matters more than the styling does.
+func TestFinishingIsNotTheProgressFormsSubmitButton(t *testing.T) {
+	srv, store, members, books := newTestServer(t)
+	ctx := context.Background()
+	me := members[0].ID
+	book := books[0].ID
+
+	if err := store.SetState(ctx, me, book, StateReading, UnitPercent, 0); err != nil {
+		t.Fatal(err)
+	}
+	body := get(t, srv, fmt.Sprintf("/books/%d", book), me).Body.String()
+
+	progress := between(body, fmt.Sprintf(`action="/books/%d/progress"`, book), "</form>")
+	if progress == "" {
+		t.Fatal("no progress form on a book being read")
+	}
+	if !strings.Contains(progress, `class="primary"`) {
+		t.Error("logging progress is not the prominent action on the page")
+	}
+
+	finish := strings.Index(body, `name="state" value="finished"`)
+	if finish < 0 {
+		t.Fatal("no way to finish the book at all")
+	}
+	disclosure := strings.Index(body, `<details class="done">`)
+	if disclosure < 0 || disclosure > finish {
+		t.Error("finishing is not behind a disclosure, so a stray tap reaches it")
+	}
+	// And it must not be dressed as the page's main action once opened.
+	if form := between(body[finish:], ">", "</form>"); strings.Contains(form, "primary") {
+		t.Error("the finish button is styled as the primary action again")
+	}
+	// The two must not be adjacent: anything between them is what stops a
+	// reach for "Log it" landing on "I've finished".
+	if finish < strings.Index(body, fmt.Sprintf(`action="/books/%d/progress"`, book)) {
+		t.Error("finishing comes before logging progress on the page")
+	}
+}

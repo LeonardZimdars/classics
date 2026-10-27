@@ -74,7 +74,7 @@
                max="{{if .IPercent}}100{{else}}{{.Entry.Pages .Book.Pages}}{{end}}"
                value="{{.MyPage}}" inputmode="numeric" required>
         {{if .IPercent}}<span class="unit-suffix">%</span>{{end}}
-        <button type="submit">Log it</button>
+        <button type="submit" class="primary">Log it</button>
       </form>
 
       {{/* Switching mid-book is a real thing — start on paper, finish on a
@@ -98,19 +98,42 @@
         <p class="fine">Anything you have already logged is converted, not lost.</p>
       </details>
 
-      <form method="post" action="/books/{{.Book.ID}}/state" class="row gap">
-        <input type="hidden" name="state" value="finished">
-        <button type="submit" class="primary">I've finished</button>
-      </form>
-      <form method="post" action="/books/{{.Book.ID}}/state" class="row">
-        <input type="hidden" name="state" value="abandoned">
-        <button type="submit" class="quiet">Give up on it</button>
-      </form>
-      <p class="fine">
-        Giving up counts as done. It has to &mdash; the notes on a book open
-        when everybody is finished, and one holdout would otherwise seal the
-        conversation forever.
-      </p>
+      {{/*
+        Finishing sits behind a disclosure, and "Log it" above carries the
+        primary styling instead of this.
+
+        It used to be the other way round: an orange "I've finished" two lines
+        under an unstyled "Log it", so the button that looked like the submit
+        for the progress form was the one that ended the book. Somebody logging
+        their progress pressed it, which is not a mistake they made so much as
+        one the layout invited. There is no way back from a finish and it leads
+        straight into placing the book in a ranking, so the control you reach
+        for every few days is the prominent one now and the one you reach for
+        once takes a deliberate tap.
+      */}}
+      <details class="done">
+        <summary>Finished it, or giving up?</summary>
+        <div class="done-body">
+          <form method="post" action="/books/{{.Book.ID}}/state" class="row">
+            <input type="hidden" name="state" value="finished">
+            <button type="submit">I've finished it</button>
+          </form>
+          <form method="post" action="/books/{{.Book.ID}}/state" class="row">
+            <input type="hidden" name="state" value="abandoned">
+            <button type="submit" class="quiet">Give up on it</button>
+          </form>
+          <p class="fine">
+            Finishing asks you to place the book in your list straight away, and
+            there is no way back from it &mdash; so only press it once you have
+            actually reached the end.
+          </p>
+          <p class="fine">
+            Giving up counts as done. It has to &mdash; the notes on a book open
+            when everybody is finished, and one holdout would otherwise seal the
+            conversation forever.
+          </p>
+        </div>
+      </details>
 
     {{else if eq .Entry.State "abandoned"}}
       <form method="post" action="/books/{{.Book.ID}}/state" class="row">

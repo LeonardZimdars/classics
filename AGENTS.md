@@ -364,6 +364,29 @@ Go counterpart**. They live together in the final section of `app.css`:
 | `.w0`–`.w20` | `barClass()` in `chart.go` | `barClass` returns a `.w21`: unstyled bar |
 | `.s-*` | `shelfTile.StateClass()` in `server.go` | A new state in `schema.sql` with no rule here |
 
+## Finishing is deliberately harder to reach than logging progress
+
+A member ended a book she was a quarter of the way through. The layout invited
+it: the only orange button on the page was "I've finished", two lines under an
+unstyled "Log it", so the thing that looked like the submit for the progress
+form was the thing that ended the book. One-two seconds later the placement
+duel appeared, she answered it, and the accident had also written a ranking and
+a vote.
+
+So the emphasis is inverted and the distance is real. "Log it" — pressed every
+few days, harmless, undone by logging again — carries `.primary`. Finishing and
+giving up are behind a `<details class="done">` below a rule, the same
+disclosure pattern as the mid-book unit switch, costing one deliberate tap to
+reach. `TestFinishingIsNotTheProgressFormsSubmitButton` pins both halves.
+
+**There is still no undo for a finish**, and that is what made the incident
+need a hand-written repair on the server rather than a button. The template has
+a way back from `abandoned` and none from `finished`. Adding one is not just a
+button: an accidental finish leads straight into placing the book, so undoing it
+properly has to drop that ranking row and the comparisons behind it, or
+`PlanInsertion` replays them and silently re-places the book the moment they
+finish for real.
+
 ## The phone
 
 Under 40rem the layout changes in one coordinated way, and all of it lives in a

@@ -393,6 +393,34 @@ input[type="search"] { width: 100%; }
 .switch > summary:hover { color: var(--accent); }
 .switch[open] > summary { color: var(--text); }
 
+/* --- finishing, and giving up ------------------------------------------ */
+
+/* The same disclosure pattern as .switch, with a rule above it so it reads as
+ * a different part of the panel rather than as the next control in the
+ * progress form above.
+ *
+ * That distance is the point. These two buttons used to sit a couple of lines
+ * under "Log it" with the finish styled .primary, so the orange button on the
+ * page was the one that ended the book — and somebody logging their progress
+ * pressed it. The frequent, harmless action carries the emphasis now; the
+ * once-per-book, irreversible one costs a deliberate tap to reach. */
+.done {
+  margin: 1.25rem 0 0;
+  padding-top: .5rem;
+  border-top: 1px solid var(--line);
+}
+.done > summary {
+  display: flex; align-items: center;
+  min-height: var(--tap);
+  cursor: pointer; color: var(--muted); font-size: .9rem;
+  list-style: none; /* Firefox */
+}
+.done > summary::-webkit-details-marker { display: none; }
+.done > summary:hover { color: var(--accent); }
+.done[open] > summary { color: var(--text); font-weight: 600; }
+.done-body { display: grid; gap: .5rem; }
+.done-body .row { margin: 0; }
+
 /* --- the vault --------------------------------------------------------- */
 
 .vault .sealed {
