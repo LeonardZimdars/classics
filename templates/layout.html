@@ -138,7 +138,7 @@
               {{template "cover" (cov .Book .HasCover "sm")}}
               {{template "bookline" .Book}}
             </a>
-            <span class="now-at">{{if .Percent}}{{pct .Pct}}%{{else}}p.{{.Page}} of {{.Pages}}{{end}}</span>
+            <span class="now-at">{{if .Percent}}{{pct .Pct}}%{{else if .Chapters}}ch.{{.Page}} of {{.Pages}}{{else}}p.{{.Page}} of {{.Pages}}{{end}}</span>
             <span class="bar"><span class="fill {{.BarClass}}"></span></span>
           </li>
         {{end}}

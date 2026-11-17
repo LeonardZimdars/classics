@@ -66,7 +66,7 @@
           <span class="bar"><span class="fill {{.ColourClass}} {{bar .Current}}"></span></span>
           <span class="p-score">{{pct .Current}}%</span>
           <span class="fine">
-            {{if eq .State "finished"}}done{{else if eq .State "abandoned"}}gave up{{else if .TracksPercent}}on a screen{{else}}of {{.Pages}} pages{{end}}
+            {{if eq .State "finished"}}done{{else if eq .State "abandoned"}}gave up{{else if .TracksPercent}}on a screen{{else if .TracksChapters}}of {{.Pages}} chapters{{else}}of {{.Pages}} pages{{end}}
           </span>
         </li>
       {{else}}

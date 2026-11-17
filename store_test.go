@@ -1090,6 +1090,152 @@ func TestUnitIsValidatedAndDefaultsToPages(t *testing.T) {
 	}
 }
 
+// TestLoggingAChapterMeansTheOneBeforeItIsFinished.
+//
+// A listener has chapter numbers and nothing else, and reports the chapter she
+// is in — having just finished the one before it. So chapter n stands for the
+// boundary BEFORE n, and the stored position runs 0 to N-1.
+//
+// A one either way is a whole chapter, which in the margins is a whole
+// chapter of somebody else's spoilers arriving early.
+func TestLoggingAChapterMeansTheOneBeforeItIsFinished(t *testing.T) {
+	ctx := context.Background()
+	s, members, books := newTestStore(t)
+	me, book := members[0].ID, books[0].ID
+
+	// A recording in 61 chapters.
+	if err := s.SetState(ctx, me, book, StateReading, UnitChapters, 61); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ chapter, position int }{
+		{1, 0},   // just started; nothing is behind her yet
+		{12, 11}, // eleven chapters done
+		{61, 60}, // in the last one, not through it
+	} {
+		if err := s.LogProgress(ctx, me, book, c.chapter); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.LatestPage(ctx, me, book)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.position {
+			t.Errorf("chapter %d stored position %d, want %d", c.chapter, got, c.position)
+		}
+	}
+
+	entry, _, err := s.ShelfFor(ctx, me, book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// And a position reads back out as the chapter she typed.
+	if n := entry.Reported(60); n != 61 {
+		t.Errorf("position 60 reads back as chapter %d, want 61", n)
+	}
+	if pct := pctOf(11, entry.Pages(books[0].Pages)); pct < 17 || pct > 19 {
+		t.Errorf("chapter 12 of 61 put her %.1f%% in, want about 18%%", pct)
+	}
+	// The last chapter is not the end of the book. Finishing says that.
+	if pct := pctOf(60, entry.Pages(books[0].Pages)); pct >= 100 {
+		t.Errorf("being in the last chapter read as %.1f%% through", pct)
+	}
+}
+
+// TestCountingInChaptersNeedsTheNumberOfChapters.
+//
+// Every other unit has something sensible to fall back on — a percent reader is
+// out of 100, a page reader out of the catalogue's length. A listener has
+// neither, and inheriting the catalogue's page count would render "chapter 12
+// of 480".
+func TestCountingInChaptersNeedsTheNumberOfChapters(t *testing.T) {
+	ctx := context.Background()
+	s, members, books := newTestStore(t)
+	me, book := members[0].ID, books[0].ID
+
+	if err := s.SetState(ctx, me, book, StateReading, UnitChapters, 0); !errors.Is(err, ErrInvalidState) {
+		t.Errorf("chapters without a chapter count: got %v, want ErrInvalidState", err)
+	}
+	if err := s.SetState(ctx, me, book, StateReading, UnitChapters, 61); err != nil {
+		t.Fatal(err)
+	}
+	// Finishing sends no unit and no count, and must lose neither.
+	if err := s.SetState(ctx, me, book, StateFinished, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	e, _, err := s.ShelfFor(ctx, me, book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Unit != UnitChapters || e.EditionPages != 61 {
+		t.Fatalf("finishing left unit=%q count=%d, want chapters and 61", e.Unit, e.EditionPages)
+	}
+}
+
+func TestAChapterOutsideTheRecordingIsRefused(t *testing.T) {
+	ctx := context.Background()
+	s, members, books := newTestStore(t)
+	me, book := members[0].ID, books[0].ID
+
+	if err := s.SetState(ctx, me, book, StateReading, UnitChapters, 61); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LogProgress(ctx, me, book, 62); !errors.Is(err, ErrInvalidProgress) {
+		t.Errorf("chapter 62 of 61: got %v, want ErrInvalidProgress", err)
+	}
+	// There is no chapter 0 to be in — that is what not having started is.
+	if err := s.LogProgress(ctx, me, book, 0); !errors.Is(err, ErrInvalidProgress) {
+		t.Errorf("chapter 0: got %v, want ErrInvalidProgress", err)
+	}
+	// The last chapter is inside the recording, and must not be refused.
+	if err := s.LogProgress(ctx, me, book, 61); err != nil {
+		t.Errorf("chapter 61 of 61 was refused: %v", err)
+	}
+}
+
+// TestSwitchingBetweenChaptersAndPagesRescalesWhatIsLogged is
+// TestSwitchingUnitMidBookRescalesWhatIsAlreadyLogged for the third unit.
+// Somebody will listen to half a book in the car and read the rest in bed.
+func TestSwitchingBetweenChaptersAndPagesRescalesWhatIsLogged(t *testing.T) {
+	ctx := context.Background()
+	s, members, books := newTestStore(t)
+	me, book := members[0].ID, books[0].ID
+
+	// In chapter 31 of 61: thirty behind her, a shade under half the recording.
+	if err := s.SetState(ctx, me, book, StateReading, UnitChapters, 61); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LogProgress(ctx, me, book, 31); err != nil {
+		t.Fatal(err)
+	}
+
+	// She picks up a 480-page paperback. 30/61 of it is page 236.
+	if err := s.SetState(ctx, me, book, StateReading, UnitPages, 480); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.LatestPage(ctx, me, book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page != 236 {
+		t.Fatalf("chapter 31 of 61 became page %d of 480, want 236", page)
+	}
+
+	// And back to the recording: the same chapter, not one either side of it.
+	if err := s.SetState(ctx, me, book, StateReading, UnitChapters, 61); err != nil {
+		t.Fatal(err)
+	}
+	if page, err = s.LatestPage(ctx, me, book); err != nil {
+		t.Fatal(err)
+	}
+	entry, _, err := s.ShelfFor(ctx, me, book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entry.Reported(page); got != 31 {
+		t.Fatalf("the round trip through pages left her in chapter %d, want 31", got)
+	}
+}
+
 // TestTheColumnMigrationRunsOnADatabaseThatPredatesIt.
 //
 // This app is live and holds reading history that cannot be recreated, so a new

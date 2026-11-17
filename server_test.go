@@ -155,6 +155,47 @@ func TestNoPageCarriesAnInlineStyle(t *testing.T) {
 	}
 }
 
+// TestNoPageShowsADoubleEscapedEntity.
+//
+// The help text is Go strings passed through the `para` func, so html/template
+// escapes them — which turns an "&mdash;" written there into a literal
+// "&mdash;" on screen. Raw markup in a template wants the entity and a para
+// string wants the character, the two look identical in the source, and the
+// only symptom is a stray word in a sentence nobody reads twice. This caught it
+// once already.
+func TestNoPageShowsADoubleEscapedEntity(t *testing.T) {
+	srv, store, members, books := newTestServer(t)
+	ctx := context.Background()
+	me, book := members[0].ID, books[0].ID
+
+	// Every unit, because each one renders different copy.
+	for _, u := range []struct {
+		unit  string
+		scale int
+	}{{UnitPages, 300}, {UnitPercent, 0}, {UnitChapters, 61}} {
+		if err := store.SetState(ctx, me, book, StateReading, u.unit, u.scale); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.LogProgress(ctx, me, book, 7); err != nil {
+			t.Fatal(err)
+		}
+		// everyGET's own /books/1 is a book nobody has started, which renders
+		// "Start it" and never the progress section — so the page under test
+		// has to be the one actually being read.
+		paths := append([]string{fmt.Sprintf("/books/%d", book)}, everyGET...)
+		for _, path := range append(paths, "/login", "/signup") {
+			_, w := follow(t, srv, get(t, srv, path, me), me)
+			body := w.Body.String()
+			for _, bad := range []string{"&amp;mdash;", "&amp;middot;", "&amp;nbsp;", "&amp;#"} {
+				if strings.Contains(body, bad) {
+					t.Errorf("GET %s as a %s reader renders %s, so the entity shows as text\n%s",
+						path, u.unit, bad, excerpt(body, bad))
+				}
+			}
+		}
+	}
+}
+
 func TestChartRendersRealGeometry(t *testing.T) {
 	srv, store, members, books := newTestServer(t)
 	ctx := context.Background()
@@ -291,6 +332,107 @@ func TestMarginaliaArriveInTheReadersOwnPageNumbers(t *testing.T) {
 	}
 	if strings.Contains(past, "p.80") {
 		t.Error("the note was shown at the author's page number instead of the reader's")
+	}
+}
+
+// TestMarginaliaCrossBetweenAListenerAndAPageReader.
+//
+// The chapter unit earns its place only if it is a full citizen of the margins:
+// an audiobook listener must be able to pin a note the others reach at the right
+// place, and must meet theirs at the right chapter. The conversion is one
+// subtraction in one place, so the way this breaks is silently, by a chapter.
+func TestMarginaliaCrossBetweenAListenerAndAPageReader(t *testing.T) {
+	srv, store, members, books := newTestServer(t)
+	ctx := context.Background()
+	listener, reader, book := members[0].ID, members[1].ID, books[0].ID
+
+	// A recording in 20 chapters. She pins a note while in chapter 11 — ten
+	// chapters behind her, so halfway.
+	if err := store.SetState(ctx, listener, book, StateReading, UnitChapters, 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.LogProgress(ctx, listener, book, 11); err != nil {
+		t.Fatal(err)
+	}
+	post(t, srv, fmt.Sprintf("/books/%d/notes", book), url.Values{
+		"kind": {"margin"}, "page": {"11"}, "body": {"the bit with the horse"},
+	}, listener)
+
+	// A 300-page reader. Halfway is page 150.
+	if err := store.SetState(ctx, reader, book, StateReading, UnitPages, 300); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.LogProgress(ctx, reader, book, 140); err != nil {
+		t.Fatal(err)
+	}
+	if body := get(t, srv, fmt.Sprintf("/books/%d", book), reader).Body.String(); strings.Contains(body, "the bit with the horse") {
+		t.Fatal("a note pinned in chapter 11 of 20 reached a reader 47% in")
+	}
+	if err := store.LogProgress(ctx, reader, book, 160); err != nil {
+		t.Fatal(err)
+	}
+	past := get(t, srv, fmt.Sprintf("/books/%d", book), reader).Body.String()
+	if !strings.Contains(past, "the bit with the horse") {
+		t.Fatal("a note pinned in chapter 11 of 20 was hidden from a reader 53% in")
+	}
+	if !strings.Contains(past, "p.150") {
+		t.Errorf("the listener's chapter 11 of 20 did not land at the reader's page 150\n%s",
+			excerpt(past, "p."))
+	}
+
+	// And back the other way: the reader's own note on page 150, seen by the
+	// listener, is a chapter and not a page.
+	post(t, srv, fmt.Sprintf("/books/%d/notes", book), url.Values{
+		"kind": {"margin"}, "page": {"150"}, "body": {"the bit with the rope"},
+	}, reader)
+	hers := get(t, srv, fmt.Sprintf("/books/%d", book), listener).Body.String()
+	if !strings.Contains(hers, "the bit with the rope") {
+		t.Fatal("a note on page 150 of 300 was hidden from a listener in chapter 11 of 20")
+	}
+	if !strings.Contains(hers, "ch.11") {
+		t.Errorf("the reader's page 150 did not land at the listener's chapter 11\n%s",
+			excerpt(hers, "ch."))
+	}
+	if strings.Contains(hers, "p.150") {
+		t.Error("a listener was shown a page number, which her recording does not have")
+	}
+}
+
+// TestAListenersProgressFormSpeaksInChapters walks the form she actually uses:
+// pick chapters when starting, then log one. The whole feature is worthless if
+// the page asks her for a page number.
+func TestAListenersProgressFormSpeaksInChapters(t *testing.T) {
+	srv, store, members, books := newTestServer(t)
+	ctx := context.Background()
+	me, book := members[0].ID, books[0].ID
+
+	post(t, srv, fmt.Sprintf("/books/%d/state", book), url.Values{
+		"state": {StateReading}, "unit": {UnitChapters}, "edition_pages": {"61"},
+	}, me)
+	entry, ok, err := store.ShelfFor(ctx, me, book)
+	if err != nil || !ok {
+		t.Fatalf("starting the book in chapters: ok=%v err=%v", ok, err)
+	}
+	if entry.Unit != UnitChapters || entry.EditionPages != 61 {
+		t.Fatalf("started as unit=%q of %d, want chapters of 61", entry.Unit, entry.EditionPages)
+	}
+
+	post(t, srv, fmt.Sprintf("/books/%d/progress", book), url.Values{"page": {"12"}}, me)
+	if page, err := store.LatestPage(ctx, me, book); err != nil || page != 11 {
+		t.Fatalf("logging chapter 12 stored position %d, want 11 (err %v)", page, err)
+	}
+
+	body := get(t, srv, fmt.Sprintf("/books/%d", book), me).Body.String()
+	if !strings.Contains(body, "chapter 12 of 61") {
+		t.Errorf("the page does not say where she is\n%s", excerpt(body, "Reading"))
+	}
+	if strings.Contains(body, "page 12 of 61") {
+		t.Error("a listener is being told she is on a page")
+	}
+	// The number in the box is the one she typed, so reloading and pressing Log
+	// again does not move her.
+	if !strings.Contains(body, `value="12"`) {
+		t.Errorf("the progress field does not come back as chapter 12\n%s", excerpt(body, `id="pg"`))
 	}
 }
 

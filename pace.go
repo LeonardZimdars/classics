@@ -31,6 +31,10 @@ type PaceSeries struct {
 // chart is in percent for everybody regardless, so this only changes a caption.
 func (p PaceSeries) TracksPercent() bool { return p.Unit == UnitPercent }
 
+// TracksChapters reports the same thing for somebody listening to an audiobook,
+// and changes the same single caption.
+func (p PaceSeries) TracksChapters() bool { return p.Unit == UnitChapters }
+
 func (p PaceSeries) ColourClass() string {
 	if p.Member == nil {
 		return "c0"

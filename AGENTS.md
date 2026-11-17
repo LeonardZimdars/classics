@@ -192,17 +192,62 @@ meaningless across them, so:
   whoever owns the large-print copy look like a prodigy.
 
 **A Kindle or audiobook reader has no page numbers**, and `shelf.unit` is how
-they say so. It is not a special case in any calculation: everything already
-works in fractions of the way through, so a percent reader is simply somebody
-whose edition is a hundred units long. `SetState` sets `edition_pages = 100` and
-every computation downstream is correct without knowing anything about it. The
-column only decides what gets *printed* — "47%" rather than "p.47".
+they say so. There are three values — `pages`, `percent`, `chapters` — and none
+of them is a special case in any calculation: everything already works in
+fractions of the way through, so each is simply somebody whose edition is a
+particular number of units long. A percent reader's is a hundred (`SetState`
+sets `edition_pages = 100`); a listener's is however many chapters their
+recording has. Every computation downstream is correct without knowing anything
+about it, and the column decides what gets *printed* — "47%", or
+"chapter 12 of 61", rather than "p.47".
 
 Switching part-way through a book **rescales the readings already logged**
 (`SetState`). Without that, moving from a 300-page paperback to a phone would
 reinterpret "page 150" as 150% and clamp every past reading to the end of the
 book. Somebody will start a book on paper and finish it on a screen —
-`TestSwitchingUnitMidBookRescalesWhatIsAlreadyLogged`.
+`TestSwitchingUnitMidBookRescalesWhatIsAlreadyLogged`, and
+`TestSwitchingBetweenChaptersAndPagesRescalesWhatIsLogged` for the listener who
+does half a book in the car.
+
+### Chapters are off by one, and that is the whole of them
+
+An audiobook gives its listener chapter numbers and nothing else, so `chapters`
+is the one unit whose reported number is **not** a position: reporting chapter
+n means "I have finished n-1 and I am now inside n", so it stands for the
+boundary *before* n and the stored position runs 0 to N-1.
+
+`ShelfEntry.Position` and `ShelfEntry.Reported` are that subtraction and its
+inverse, and they are **the only two places in the application that know**. A
+second place that adds or subtracts a one is how somebody's marginal note ends up
+a chapter away from where they pinned it, which in this app means arriving early
+— so route every number through the pair rather than adjusting it in a handler
+or a template. `LogProgress` converts on the way in; `view.MyPage`,
+`marginView.AtPage` and `readingNow.Page` are already the numbers to show.
+
+Two consequences worth knowing:
+
+- **Being in the last chapter is not being finished.** Chapter N of N is
+  (N-1)/N of the way in, and reaching 100% is what finishing the book says.
+  `TestLoggingAChapterMeansTheOneBeforeItIsFinished` pins both ends.
+- **`chapters` is the one unit that cannot infer its own scale.** A percent
+  reader is out of 100 and a page reader falls back to the catalogue's length,
+  but a listener has neither, and inheriting the catalogue's page count would
+  render "chapter 12 of 480". So `SetState` *requires* a count with it —
+  `TestCountingInChaptersNeedsTheNumberOfChapters` — and the mid-book switch
+  form deliberately offers no default for it.
+
+Her chapter count is also the right authority rather than anything derived from
+the text: audiobooks merge and split chapters, and the recording she is actually
+listening to is the thing her progress should be a fraction of. A chapter-to-
+percentage table built from Project Gutenberg was measured against this and
+rejected: half the hundred books have no Gutenberg text at all, and for those
+that do it moves a chapter boundary by only one to four percentage points
+against a translation and an edition that are not hers.
+
+`TestMarginaliaCrossBetweenAListenerAndAPageReader` is the test that matters
+most here, because it is the one that fails if the subtraction escapes: a note
+pinned in chapter 11 of 20 has to reach a 300-page reader at p.150, and theirs
+has to reach her at ch.11.
 
 ## Abandoning counts as done
 

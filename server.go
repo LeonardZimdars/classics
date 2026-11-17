@@ -217,7 +217,11 @@ type view struct {
 	// IPercent means the viewer reads THIS book without page numbers, so every
 	// position on the page is printed as "47%" rather than "p.47".
 	IPercent bool
-	Unlocked bool
+	// IChapters means the viewer is listening to THIS book, so positions print
+	// as "chapter 12 of 61". Every number in and out of the form is a chapter
+	// number; the store converts. MyPage is already the number to show.
+	IChapters bool
+	Unlocked  bool
 	// IReadIt gates the verdicts separately from Unlocked. A book the club has
 	// already discussed stays open forever, but somebody who joined afterwards
 	// must still read it before they are shown what everyone said.
@@ -295,6 +299,7 @@ type readingNow struct {
 	Page     int
 	Pages    int
 	Percent  bool // counted on a screen, so the position prints as a percentage
+	Chapters bool // listened to, so the position prints as a chapter number
 }
 
 type marginView struct {
@@ -622,7 +627,7 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 		HasCover:    s.covers[book.ID],
 		Entry:       entry,
 		HasEntry:    hasEntry,
-		MyPage:      page,
+		MyPage:      entry.Reported(page),
 		MyPct:       myPct,
 		MyBarClass:  barClass(myPct),
 		MemberCount: len(members),
@@ -640,8 +645,9 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 			Note:   n,
 			Author: byID[n.MemberID],
 			// Shown in the reader's own pages, not the author's: an anchor is a
-			// fraction of the way through precisely so it can be retranslated.
-			AtPage: int(math.Round(n.AnchorPct / 100 * float64(myPages))),
+			// fraction of the way through precisely so it can be retranslated —
+			// into their chapter numbers if that is what they have.
+			AtPage: entry.Reported(int(math.Round(n.AnchorPct / 100 * float64(myPages)))),
 			Mine:   n.MemberID == me.ID,
 		})
 	}
@@ -677,6 +683,7 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 	}
 	v.IReadIt = hasEntry && entry.Done()
 	v.IPercent = entry.TracksPercent()
+	v.IChapters = entry.TracksChapters()
 
 	all, err := s.store.AllShelf(ctx)
 	if err != nil {
@@ -761,7 +768,7 @@ func (s *Server) postNote(w http.ResponseWriter, r *http.Request) {
 		}
 		// The anchor is stored as a fraction of this member's own edition, so
 		// it can be retranslated into anybody else's page numbers.
-		at := int(atoi64(r.FormValue("page")))
+		at := entry.Position(int(atoi64(r.FormValue("page"))))
 		if err := s.store.AddMargin(ctx, me.ID, bookID, pctOf(at, entry.Pages(book.Pages)), r.FormValue("body")); err != nil {
 			s.failValidation(w, r, err)
 			return
@@ -1053,9 +1060,10 @@ func (s *Server) readingNowFor(ctx context.Context, memberID int64, mine map[int
 			HasCover: s.covers[id],
 			Pct:      pct,
 			BarClass: barClass(pct),
-			Page:     page,
+			Page:     e.Reported(page),
 			Pages:    pages,
 			Percent:  e.TracksPercent(),
+			Chapters: e.TracksChapters(),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {

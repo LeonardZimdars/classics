@@ -10,7 +10,7 @@
 
       {{if .HasEntry}}
         <p class="state s-{{.Entry.State}}">
-          {{if eq .Entry.State "reading"}}Reading &mdash; {{if .IPercent}}{{.MyPage}}% through{{else}}page {{.MyPage}} of {{.Entry.Pages .Book.Pages}} ({{pct .MyPct}}%){{end}}
+          {{if eq .Entry.State "reading"}}Reading &mdash; {{if .IPercent}}{{.MyPage}}% through{{else if .IChapters}}chapter {{.MyPage}} of {{.Entry.Pages .Book.Pages}} ({{pct .MyPct}}%){{else}}page {{.MyPage}} of {{.Entry.Pages .Book.Pages}} ({{pct .MyPct}}%){{end}}
           {{else if eq .Entry.State "finished"}}Finished {{day .Entry.FinishedAt}}
           {{else}}Abandoned {{day .Entry.FinishedAt}}{{end}}
         </p>
@@ -29,7 +29,7 @@
         {{template "help" (para
           "Tells the club you have picked this one up, and records how long your copy is."
           "That page count matters more than it looks. Six people read six editions with six different lengths, so the app stores every note and every progress reading as a fraction of the way through rather than a page number. It is what lets somebody else's note on their page 112 be shown to you at the right place in your copy."
-          "On a Kindle or an audiobook there are no page numbers, so pick percent instead and log 47 where somebody else would log page 141. It is the same thing underneath, and notes cross between the two in both directions. You can switch part-way through a book; whatever you have logged is converted rather than lost."
+          "On a Kindle there are no page numbers, so pick percent instead and log 47 where somebody else would log page 141. An audiobook has chapters and nothing else, so pick chapters and say how many the recording has; logging chapter 12 means you have finished 11 and are now in 12. All three are the same thing underneath, and notes cross between them in every direction. You can switch part-way through a book; whatever you have logged is converted rather than lost."
         )}}
       </div>
       <form method="post" action="/books/{{.Book.ID}}/state" class="stack">
@@ -43,13 +43,21 @@
           </label>
           <label>
             <input type="radio" name="unit" value="percent">
-            <span>Percent &mdash; Kindle, or an audiobook</span>
+            <span>Percent &mdash; a Kindle</span>
+          </label>
+          <label>
+            <input type="radio" name="unit" value="chapters">
+            <span>Chapters &mdash; an audiobook</span>
           </label>
         </fieldset>
 
-        <label for="ed">How many pages is your copy?</label>
+        <label for="ed">How long is your copy?</label>
         <input id="ed" name="edition_pages" type="number" min="1" max="20000"
                value="{{.Book.Pages}}" inputmode="numeric">
+        <p class="fine">
+          Pages if you picked pages, chapters if you picked chapters &mdash;
+          how many your recording has in total. Percent needs no number.
+        </p>
 
         <button type="submit" class="primary">Start reading</button>
       </form>
@@ -66,11 +74,12 @@
         {{template "help" (para
           "Log roughly what page you are on. Nothing depends on being precise."
           "It does two jobs: it draws your line on the round page so everybody can see who is nearly done, and it decides which of the others' margin notes you have earned the right to see."
+          "Counting in chapters? Log the one you are in now — chapter 12 means 11 are behind you."
         )}}
       </div>
       <form method="post" action="/books/{{.Book.ID}}/progress" class="row">
-        <label for="pg">{{if .IPercent}}Percent{{else}}Page{{end}}</label>
-        <input id="pg" name="page" type="number" min="0"
+        <label for="pg">{{if .IPercent}}Percent{{else if .IChapters}}Chapter{{else}}Page{{end}}</label>
+        <input id="pg" name="page" type="number" min="{{if .IChapters}}1{{else}}0{{end}}"
                max="{{if .IPercent}}100{{else}}{{.Entry.Pages .Book.Pages}}{{end}}"
                value="{{.MyPage}}" inputmode="numeric" required>
         {{if .IPercent}}<span class="unit-suffix">%</span>{{end}}
@@ -81,20 +90,40 @@
            phone. The store rescales what is already logged so the line on the
            chart does not jump. */}}
       <details class="switch">
-        <summary>{{if .IPercent}}Switch to page numbers{{else}}Reading this one on a Kindle?{{end}}</summary>
-        <form method="post" action="/books/{{.Book.ID}}/state" class="row">
-          <input type="hidden" name="state" value="reading">
-          {{if .IPercent}}
+        <summary>Counting this one a different way now?</summary>
+
+        {{if or .IPercent .IChapters}}
+          <form method="post" action="/books/{{.Book.ID}}/state" class="row">
+            <input type="hidden" name="state" value="reading">
             <input type="hidden" name="unit" value="pages">
             <label for="ed2">Pages in your copy</label>
             <input id="ed2" name="edition_pages" type="number" min="1" max="20000"
                    value="{{.Book.Pages}}" inputmode="numeric" required>
             <button type="submit">Switch to pages</button>
-          {{else}}
+          </form>
+        {{end}}
+
+        {{if not .IPercent}}
+          <form method="post" action="/books/{{.Book.ID}}/state" class="row">
+            <input type="hidden" name="state" value="reading">
             <input type="hidden" name="unit" value="percent">
             <button type="submit">Switch to percent</button>
-          {{end}}
-        </form>
+          </form>
+        {{end}}
+
+        {{/* No default for the count: unlike a page count there is nothing
+             sensible to guess, and the store refuses the switch without it. */}}
+        {{if not .IChapters}}
+          <form method="post" action="/books/{{.Book.ID}}/state" class="row">
+            <input type="hidden" name="state" value="reading">
+            <input type="hidden" name="unit" value="chapters">
+            <label for="ch2">Chapters in your recording</label>
+            <input id="ch2" name="edition_pages" type="number" min="1" max="20000"
+                   inputmode="numeric" required>
+            <button type="submit">Switch to chapters</button>
+          </form>
+        {{end}}
+
         <p class="fine">Anything you have already logged is converted, not lost.</p>
       </details>
 
@@ -202,7 +231,7 @@
       <h2>In the margins</h2>
       {{template "help" (para
         "A thought pinned to one point in the book. Everybody else sees it only once they have read that far — so you can react to a twist on page 200 without spoiling anybody."
-        "Pin it at the page you are on in your own copy. The app converts that to a position in the book, so it shows up in everybody else's page numbers, give or take a page."
+        "Pin it at the page you are on in your own copy — or the percentage, or the chapter. The app converts that to a position in the book, so it shows up in everybody else's page numbers, give or take a page."
         "The best thing here while you are all reading the same book at once. The count at the bottom tells you how many notes are waiting further in, without giving anything away."
       )}}
     </div>
@@ -211,7 +240,7 @@
       <ol class="margins">
         {{range .Margins}}
           <li class="margin{{if .Mine}} mine{{end}}">
-            <span class="m-at">{{if $.IPercent}}{{.AtPage}}%{{else}}p.{{.AtPage}}{{end}}</span>
+            <span class="m-at">{{if $.IPercent}}{{.AtPage}}%{{else if $.IChapters}}ch.{{.AtPage}}{{else}}p.{{.AtPage}}{{end}}</span>
             <span class="m-who">{{if .Author}}{{template "avatar" .Author}}{{end}}</span>
             <p class="m-body">{{.Note.Body}}</p>
           </li>
@@ -231,8 +260,8 @@
     {{if .HasEntry}}
       <form method="post" action="/books/{{.Book.ID}}/notes" class="stack" data-draft="margin-{{.Book.ID}}">
         <input type="hidden" name="kind" value="margin">
-        <label for="mp">{{if .IPercent}}Percent{{else}}Page{{end}}</label>
-        <input id="mp" name="page" type="number" min="0"
+        <label for="mp">{{if .IPercent}}Percent{{else if .IChapters}}Chapter{{else}}Page{{end}}</label>
+        <input id="mp" name="page" type="number" min="{{if .IChapters}}1{{else}}0{{end}}"
                max="{{if .IPercent}}100{{else}}{{.Entry.Pages .Book.Pages}}{{end}}"
                value="{{.MyPage}}" inputmode="numeric" required>
         <textarea name="body" rows="3" placeholder="A thought, pinned here. Shown to others only once they reach it."

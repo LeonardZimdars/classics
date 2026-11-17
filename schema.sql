@@ -67,18 +67,28 @@ CREATE TABLE IF NOT EXISTS books (
 -- becomes a position both the pace chart and the marginalia can compare
 -- across six different editions.
 -- unit is how THIS member counts their way through THIS book: 'pages' for a
--- physical copy, 'percent' for a Kindle or an audiobook, which have no page
--- numbers to report.
+-- physical copy, 'percent' for a Kindle, 'chapters' for an audiobook, where
+-- chapter numbers are the only position the listener is ever given.
 --
--- Percent is not a special case in the arithmetic. Everything downstream already
--- works in fractions of the way through — that is what makes one person's note
--- land in another person's page numbers — so a percent reader is simply somebody
--- whose edition is 100 "pages" long. Set edition_pages to 100 and every
--- computation is correct without knowing anything about it.
+-- None of them is a special case in the arithmetic. Everything downstream
+-- already works in fractions of the way through — that is what makes one
+-- person's note land in another person's page numbers — so each of these is
+-- simply somebody whose edition is a particular number of "pages" long: 100 for
+-- a percent reader, and however many chapters the recording has for a listener.
+-- Set edition_pages accordingly and every computation is correct without
+-- knowing anything about it.
 --
--- The column therefore exists only to decide what to PRINT: "47%" rather than
--- "p.47". Validation lives in Go rather than a CHECK here, so that a database
--- migrated with ALTER TABLE has exactly the same shape as a fresh one.
+-- So the column decides what gets PRINTED — "47%" or "chapter 12 of 61" rather
+-- than "p.47" — and, for 'chapters' only, one conversion on the way in.
+-- Reporting chapter n means "I have finished n-1 and am now in n", so the
+-- position stored is n-1: see ShelfEntry.Position in store.go, which is the
+-- only place in the application that knows.
+--
+-- 'chapters' needs edition_pages, and unlike a page count it cannot be guessed:
+-- falling back to the catalogue's length would read "chapter 12 of 480".
+--
+-- Validation lives in Go rather than a CHECK here, so that a database migrated
+-- with ALTER TABLE has exactly the same shape as a fresh one.
 CREATE TABLE IF NOT EXISTS shelf (
     member_id     INTEGER NOT NULL REFERENCES members(id),
     book_id       INTEGER NOT NULL REFERENCES books(id),

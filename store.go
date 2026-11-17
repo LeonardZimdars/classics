@@ -456,6 +456,15 @@ const (
 	// How a member counts their way through a book.
 	UnitPages   = "pages"
 	UnitPercent = "percent"
+	// UnitChapters is for somebody listening to an audiobook, who has chapter
+	// numbers and nothing else. Their "edition" is as many units long as their
+	// recording has chapters, so the arithmetic needs no new case either.
+	//
+	// It is off by one from the other two, and that is the whole of it:
+	// reporting chapter n means "I have finished n-1 and I am now in n", so the
+	// position it stands for is the boundary BEFORE chapter n. Reported and
+	// Position are the only two places that know.
+	UnitChapters = "chapters"
 
 	// A percent reader's "edition" is a hundred units long, which is what makes
 	// every existing calculation correct for them without a special case.
@@ -467,7 +476,7 @@ type ShelfEntry struct {
 	BookID       int64
 	State        string
 	EditionPages int    // 0 when the member never said how long their copy is
-	Unit         string // UnitPages or UnitPercent
+	Unit         string // UnitPages, UnitPercent or UnitChapters
 	StartedAt    time.Time
 	FinishedAt   time.Time // zero unless State is finished or abandoned
 }
@@ -476,6 +485,38 @@ type ShelfEntry struct {
 // numbers — a Kindle, or an audiobook. It changes what is printed and nothing
 // else: the arithmetic is in fractions either way.
 func (e ShelfEntry) TracksPercent() bool { return e.Unit == UnitPercent }
+
+// TracksChapters reports whether this member is counting this book in chapters
+// — an audiobook, where chapter numbers are the only position there is.
+func (e ShelfEntry) TracksChapters() bool { return e.Unit == UnitChapters }
+
+// Position turns the number a member just reported into a position in their own
+// edition, and Reported turns one back into the number to show them. They are
+// each other's inverse, and the identity for a page or a percent reader.
+//
+// For somebody counting in chapters they differ by one. Reporting chapter n
+// means they have just finished chapter n-1, so their position is the boundary
+// before n: chapter 1 is the very start of the book, and chapter N — the last
+// one — is (N-1)/N of the way in rather than the end. Reaching the end is what
+// finishing the book says.
+//
+// Everything else in the application works in positions and knows nothing about
+// this. Keep it that way: a second place that adds or subtracts a one is how
+// somebody's marginal note ends up a chapter away from where they pinned it.
+func (e ShelfEntry) Position(reported int) int {
+	if e.TracksChapters() {
+		return reported - 1
+	}
+	return reported
+}
+
+// Reported is Position's inverse — see its comment.
+func (e ShelfEntry) Reported(position int) int {
+	if e.TracksChapters() {
+		return position + 1
+	}
+	return position
+}
 
 // Scale is the number a reading is out of: their edition's length, or 100 for
 // somebody counting in percent.
@@ -570,7 +611,7 @@ func (s *Store) SetState(ctx context.Context, memberID, bookID int64, state, uni
 		return fmt.Errorf("%w: %q is not a reading state", ErrInvalidState, state)
 	}
 	switch unit {
-	case "", UnitPages, UnitPercent:
+	case "", UnitPages, UnitPercent, UnitChapters:
 	default:
 		return fmt.Errorf("%w: %q is not a way of counting", ErrInvalidState, unit)
 	}
@@ -581,6 +622,13 @@ func (s *Store) SetState(ctx context.Context, memberID, bookID int64, state, uni
 	// makes every downstream calculation work without knowing about them.
 	if unit == UnitPercent {
 		editionPages = percentScale
+	}
+	// A chapter reader's scale is how many chapters their recording has, and
+	// unlike a page count it cannot be guessed at: falling back to the
+	// catalogue's page count would read "chapter 12 of 480". There is nothing
+	// sensible to default to, so it is required rather than inferred.
+	if unit == UnitChapters && editionPages <= 0 {
+		return fmt.Errorf("%w: counting in chapters needs to know how many chapters", ErrInvalidState)
 	}
 
 	now := nowTS()
@@ -677,27 +725,40 @@ type Reading struct {
 	At       time.Time
 }
 
-// LogProgress records where somebody is. The number is a page, or a percentage
-// for a reader with no page numbers — the store does not care which, beyond
-// refusing a reading past the end of their own copy.
-func (s *Store) LogProgress(ctx context.Context, memberID, bookID int64, page int) error {
-	if page < 0 || page > 20000 {
-		return fmt.Errorf("%w: %d is not a position in a book", ErrInvalidProgress, page)
+// LogProgress records where somebody is. The number is a page, a percentage for
+// a reader with no page numbers, or a chapter for somebody listening to one —
+// whichever of the three this member reports for this book, which is the only
+// thing the store needs to know to turn it into a position.
+func (s *Store) LogProgress(ctx context.Context, memberID, bookID int64, reported int) error {
+	if reported < 0 || reported > 20000 {
+		return fmt.Errorf("%w: %d is not a position in a book", ErrInvalidProgress, reported)
 	}
 	entry, ok, err := s.ShelfFor(ctx, memberID, bookID)
 	if err != nil {
 		return err
 	}
-	if ok && entry.EditionPages > 0 && page > entry.EditionPages {
-		if entry.TracksPercent() {
-			return fmt.Errorf("%w: %d%% is past the end", ErrInvalidProgress, page)
+	// Reported chapter n is the boundary before it, so the stored position runs
+	// 0 to N-1 and chapter 0 is not somewhere anybody can be.
+	if entry.TracksChapters() && reported < 1 {
+		return fmt.Errorf("%w: %d is not a chapter", ErrInvalidProgress, reported)
+	}
+	if ok && entry.EditionPages > 0 && reported > entry.EditionPages {
+		switch {
+		case entry.TracksPercent():
+			return fmt.Errorf("%w: %d%% is past the end", ErrInvalidProgress, reported)
+		case entry.TracksChapters():
+			return fmt.Errorf("%w: chapter %d is past the end of your %d-chapter recording",
+				ErrInvalidProgress, reported, entry.EditionPages)
 		}
 		return fmt.Errorf("%w: page %d is past the end of your %d-page copy",
-			ErrInvalidProgress, page, entry.EditionPages)
+			ErrInvalidProgress, reported, entry.EditionPages)
 	}
+	// The one conversion in the application. Everything downstream — the chart,
+	// the projection, the marginalia gate — reads positions and is already
+	// correct for all three ways of counting.
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO progress (member_id, book_id, page, at) VALUES (?, ?, ?, ?)`,
-		memberID, bookID, page, nowTS())
+		memberID, bookID, entry.Position(reported), nowTS())
 	return err
 }
 
