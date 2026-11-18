@@ -32,7 +32,7 @@
           "On a Kindle there are no page numbers, so pick percent instead and log 47 where somebody else would log page 141. An audiobook has chapters and nothing else, so pick chapters and say how many the recording has; logging chapter 12 means you have finished 11 and are now in 12. All three are the same thing underneath, and notes cross between them in every direction. You can switch part-way through a book; whatever you have logged is converted rather than lost."
         )}}
       </div>
-      <form method="post" action="/books/{{.Book.ID}}/state" class="stack">
+      <form method="post" action="/books/{{.Book.ID}}/state" class="stack start">
         <input type="hidden" name="state" value="reading">
 
         <fieldset class="units">
@@ -51,21 +51,48 @@
           </label>
         </fieldset>
 
-        <label for="ed">How long is your copy?</label>
-        <input id="ed" name="edition_pages" type="number" min="1" max="20000"
-               value="{{.Book.Pages}}" inputmode="numeric">
-        <p class="fine">
-          Pages if you picked pages, chapters if you picked chapters &mdash;
-          how many your recording has in total. Percent needs no number.
+        {{/*
+          One of these three, chosen by the radio above. The choosing is done by
+          :has() in app.css rather than a script: a form should not need
+          JavaScript to make sense, and this host's CSP rules out the inline
+          kind anyway. The rule hides rather than reveals, so a browser that
+          cannot do :has() shows all three instead of none.
+
+          Each one carries its OWN field name. A hidden input still submits, so
+          one shared name would hand the handler two answers and let the stale
+          one win; and they are different questions with different answers,
+          which is the whole trouble with the single box that was here before —
+          an audiobook is not 480 chapters long.
+
+          Neither number is `required`. A required field that CSS has hidden
+          makes the browser refuse to submit and report an error the member can
+          neither see nor reach. The store validates instead.
+        */}}
+        <div class="scale for-pages">
+          <label for="ed">How many pages is your copy?</label>
+          <input id="ed" name="edition_pages" type="number" min="1" max="20000"
+                 value="{{.Book.Pages}}" inputmode="numeric">
+        </div>
+
+        <div class="scale for-chapters">
+          <label for="ch">How many chapters does the recording have?</label>
+          <input id="ch" name="chapter_count" type="number" min="1" max="20000"
+                 placeholder="61" inputmode="numeric">
+        </div>
+
+        <p class="scale for-percent fine">
+          Nothing to measure &mdash; you will log 47 where somebody else logs
+          page 141.
         </p>
 
         <button type="submit" class="primary">Start reading</button>
       </form>
       <p class="fine">
-        Editions disagree, sometimes by hundreds of pages, so yours is what your
-        progress and your notes get measured against &mdash; and it is what lets
-        everybody else's notes reach you at the right place. Reading on a Kindle?
-        Pick percent and ignore the page count; it is the same thing underneath.
+        Editions disagree, sometimes by hundreds of pages, so the length you give
+        is what your progress and your notes get measured against &mdash; and it
+        is what lets everybody else's notes reach you at the right place. On a
+        Kindle there is nothing to give; on an audiobook it is the chapter count;
+        and whichever you pick, it is the same thing underneath.
       </p>
 
     {{else if eq .Entry.State "reading"}}
@@ -118,7 +145,7 @@
             <input type="hidden" name="state" value="reading">
             <input type="hidden" name="unit" value="chapters">
             <label for="ch2">Chapters in your recording</label>
-            <input id="ch2" name="edition_pages" type="number" min="1" max="20000"
+            <input id="ch2" name="chapter_count" type="number" min="1" max="20000"
                    inputmode="numeric" required>
             <button type="submit">Switch to chapters</button>
           </form>

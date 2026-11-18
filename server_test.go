@@ -163,6 +163,89 @@ func TestNoPageCarriesAnInlineStyle(t *testing.T) {
 // string wants the character, the two look identical in the source, and the
 // only symptom is a stray word in a sentence nobody reads twice. This caught it
 // once already.
+// TestTheStartFormAsksEachUnitForItsOwnLength.
+//
+// "How many pages is your copy?" is the wrong question for two of the three
+// units, and it used to be asked of all of them — prefilled with the
+// catalogue's page count, so starting an audiobook offered to record it as 480
+// chapters long. Each unit has its own group and its own field name now.
+//
+// Which group is VISIBLE is a :has() rule in app.css that Go cannot see. What
+// Go can check is that all three are present for the stylesheet to choose
+// between, that they are named apart, and that neither number is `required` —
+// a required field that CSS has hidden makes the browser refuse to submit the
+// form and report an error the member can neither see nor reach.
+func TestTheStartFormAsksEachUnitForItsOwnLength(t *testing.T) {
+	srv, _, members, books := newTestServer(t)
+	me, book := members[0].ID, books[0].ID
+
+	body := get(t, srv, fmt.Sprintf("/books/%d", book), me).Body.String()
+	for _, want := range []string{
+		`class="scale for-pages"`,
+		`class="scale for-chapters"`,
+		`class="scale for-percent fine"`,
+		`name="edition_pages"`,
+		`name="chapter_count"`,
+		`class="stack start"`, // what the :has() rule hangs off
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the start form is missing %s", want)
+		}
+	}
+	// Both numbers must be optional. Checked by slicing each input out of the
+	// markup, because `required` appears elsewhere on the page legitimately.
+	for _, id := range []string{`id="ed"`, `id="ch"`} {
+		i := strings.Index(body, id)
+		if i < 0 {
+			t.Fatalf("no input %s on the page", id)
+		}
+		if tag := body[i:min(len(body), i+220)]; strings.Contains(tag[:strings.Index(tag, ">")], "required") {
+			t.Errorf("input %s is required, so hiding it with CSS blocks the form\n%s", id, tag)
+		}
+	}
+}
+
+// TestAHiddenPageCountDoesNotBecomeAChapterCount.
+//
+// CSS hides the groups the member did not choose; it does not stop them being
+// submitted. So a real browser posting this form sends the prefilled page count
+// alongside the chapter count every time, and the handler has to read the one
+// the unit asked for rather than whichever arrived first.
+func TestAHiddenPageCountDoesNotBecomeAChapterCount(t *testing.T) {
+	srv, store, members, books := newTestServer(t)
+	ctx := context.Background()
+	me := members[0].ID
+
+	for _, c := range []struct {
+		name  string
+		unit  string
+		want  int
+		book  int64
+		extra url.Values
+	}{
+		{"an audiobook ignores the page box", UnitChapters, 61, books[0].ID,
+			url.Values{"edition_pages": {"480"}, "chapter_count": {"61"}}},
+		{"a paperback ignores the chapter box", UnitPages, 480, books[1].ID,
+			url.Values{"edition_pages": {"480"}, "chapter_count": {"61"}}},
+		{"a Kindle is pinned at a hundred", UnitPercent, 100, books[2].ID,
+			url.Values{"edition_pages": {"480"}, "chapter_count": {"61"}}},
+	} {
+		form := url.Values{"state": {StateReading}, "unit": {c.unit}}
+		for k, v := range c.extra {
+			form[k] = v
+		}
+		post(t, srv, fmt.Sprintf("/books/%d/state", c.book), form, me)
+
+		entry, ok, err := store.ShelfFor(ctx, me, c.book)
+		if err != nil || !ok {
+			t.Fatalf("%s: ok=%v err=%v", c.name, ok, err)
+		}
+		if entry.EditionPages != c.want {
+			t.Errorf("%s: recorded a length of %d, want %d", c.name, entry.EditionPages, c.want)
+		}
+	}
+}
+
 func TestNoPageShowsADoubleEscapedEntity(t *testing.T) {
 	srv, store, members, books := newTestServer(t)
 	ctx := context.Background()
@@ -407,7 +490,7 @@ func TestAListenersProgressFormSpeaksInChapters(t *testing.T) {
 	me, book := members[0].ID, books[0].ID
 
 	post(t, srv, fmt.Sprintf("/books/%d/state", book), url.Values{
-		"state": {StateReading}, "unit": {UnitChapters}, "edition_pages": {"61"},
+		"state": {StateReading}, "unit": {UnitChapters}, "chapter_count": {"61"},
 	}, me)
 	entry, ok, err := store.ShelfFor(ctx, me, book)
 	if err != nil || !ok {

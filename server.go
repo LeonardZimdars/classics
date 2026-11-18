@@ -715,7 +715,18 @@ func (s *Server) postState(w http.ResponseWriter, r *http.Request) {
 
 	state := r.FormValue("state")
 	unit := r.FormValue("unit")
+
+	// Each unit asks for its own scale under its own field name, because "how
+	// many pages is your copy?" is the wrong question for two of the three and
+	// a form cannot relabel one box three ways. The groups the member did not
+	// choose are hidden by the stylesheet, which does not stop them submitting,
+	// so the unit decides which answer to read rather than whichever arrived.
+	//
+	// Percent names no field at all: SetState pins its scale at 100.
 	pages := int(atoi64(r.FormValue("edition_pages")))
+	if unit == UnitChapters {
+		pages = int(atoi64(r.FormValue("chapter_count")))
+	}
 
 	if err := s.store.SetState(ctx, me.ID, bookID, state, unit, pages); err != nil {
 		s.failValidation(w, r, err)

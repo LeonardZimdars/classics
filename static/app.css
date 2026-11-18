@@ -383,6 +383,29 @@ input[type="search"] { width: 100%; }
 
 .unit-suffix { color: var(--dim); margin-left: -.25rem; }
 
+/* --- the scale field follows the chosen unit ---------------------------- */
+
+/* "How many pages is your copy?" is the wrong question for two of the three
+ * units: a Kindle has no length to give, and an audiobook's length is a chapter
+ * count, not a page count prefilled with 480. So each unit has its own group
+ * and only the chosen one shows.
+ *
+ * This is a stylesheet and not a script for the usual two reasons — the CSP
+ * forbids an inline handler, and a form that needs JavaScript to be
+ * comprehensible is a broken form — and it is written as HIDE the others rather
+ * than SHOW the match on purpose: a browser too old for :has() drops the whole
+ * rule, and then every group shows, which is merely cluttered. The reveal
+ * version would show nothing at all and make the form impossible to fill in.
+ *
+ * The value in each selector is a unit string from store.go. Renaming one of
+ * those constants without touching these three lines leaves the form looking
+ * exactly as it does with no stylesheet at all. */
+.start:has(.units input[value="pages"]:checked)    .scale:not(.for-pages),
+.start:has(.units input[value="percent"]:checked)  .scale:not(.for-percent),
+.start:has(.units input[value="chapters"]:checked) .scale:not(.for-chapters) {
+  display: none;
+}
+
 /* The mid-book switch is tucked away: most people pick once and never look. */
 .switch { margin: .75rem 0 0; }
 .switch > summary {
