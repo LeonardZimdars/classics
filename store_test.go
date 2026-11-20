@@ -1192,6 +1192,59 @@ func TestAChapterOutsideTheRecordingIsRefused(t *testing.T) {
 	}
 }
 
+// TestTheEndOfABookSurvivesASwitchIntoChapters.
+//
+// A chapter position runs 0 to N-1, because reporting the last chapter means
+// standing at its start. The rescale used to clamp to N like every other unit,
+// so somebody on the last page of a paperback who switched to the audiobook was
+// shown "chapter 62 of 61" — and the progress field came back holding a 62 that
+// its own max attribute refuses, so she could not log anything at all until she
+// switched unit again.
+func TestTheEndOfABookSurvivesASwitchIntoChapters(t *testing.T) {
+	ctx := context.Background()
+	s, members, books := newTestStore(t)
+	me := members[0].ID
+
+	for _, c := range []struct {
+		name  string
+		unit  string
+		scale int
+		at    int
+	}{
+		{"the last page of a paperback", UnitPages, 480, 480},
+		{"the end of a Kindle book", UnitPercent, 0, 100},
+	} {
+		book := books[0].ID
+		if c.name != "the last page of a paperback" {
+			book = books[1].ID
+		}
+		if err := s.SetState(ctx, me, book, StateReading, c.unit, c.scale); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.LogProgress(ctx, me, book, c.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetState(ctx, me, book, StateReading, UnitChapters, 61); err != nil {
+			t.Fatal(err)
+		}
+		page, err := s.LatestPage(ctx, me, book)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry, _, err := s.ShelfFor(ctx, me, book)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := entry.Reported(page); got > 61 {
+			t.Errorf("%s became chapter %d of 61", c.name, got)
+		}
+		// And she must be able to log again without changing unit back.
+		if err := s.LogProgress(ctx, me, book, entry.Reported(page)); err != nil {
+			t.Errorf("%s: logging where the switch left her is refused: %v", c.name, err)
+		}
+	}
+}
+
 // TestSwitchingBetweenChaptersAndPagesRescalesWhatIsLogged is
 // TestSwitchingUnitMidBookRescalesWhatIsAlreadyLogged for the third unit.
 // Somebody will listen to half a book in the car and read the rest in bed.

@@ -679,18 +679,30 @@ func (s *Store) SetState(ctx context.Context, memberID, bookID int64, state, uni
 	// Kindle would otherwise reinterpret "page 150" as 150% and clamp every past
 	// reading to the end of the book. Somebody WILL start a book on paper and
 	// finish it on a phone.
-	var scale int
+	var (
+		scale     int
+		unitAfter string
+	)
 	if err := tx.QueryRowContext(ctx,
-		`SELECT coalesce(edition_pages, 0) FROM shelf WHERE member_id = ? AND book_id = ?`,
-		memberID, bookID).Scan(&scale); err != nil {
+		`SELECT coalesce(edition_pages, 0), unit FROM shelf WHERE member_id = ? AND book_id = ?`,
+		memberID, bookID).Scan(&scale, &unitAfter); err != nil {
 		return err
 	}
 	if oldScale > 0 && scale > 0 && scale != oldScale {
+		// The clamp is the furthest position the NEW unit can express, which is
+		// not always its scale: chapter positions run 0 to N-1, because
+		// reporting the last chapter means standing at its start. Clamping to N
+		// instead rescaled somebody sitting on the last page of a paperback into
+		// "chapter 62 of 61" — and left the progress field holding a 62 that its
+		// own max attribute rejects, so she could not log anything until she
+		// changed unit again. Position says where a reported number lands, so
+		// the last reportable number lands on the last valid position.
+		ceiling := ShelfEntry{Unit: unitAfter}.Position(scale)
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE progress
 			SET page = max(0, min(?, cast(round(page * 1.0 * ? / ?) AS INTEGER)))
 			WHERE member_id = ? AND book_id = ?`,
-			scale, scale, oldScale, memberID, bookID); err != nil {
+			ceiling, scale, oldScale, memberID, bookID); err != nil {
 			return err
 		}
 	}
